@@ -44,6 +44,8 @@
         hudEl.hidden = anySheetOpen() || game.state === 'menu';
       });
     });
+    const menuBtn = document.getElementById('hud-menu');
+    if (menuBtn) menuBtn.addEventListener('click', () => ui.togglePause());
     el('pause-map').addEventListener('click', () => toggleSheet(trailmap));
     el('pause-quit').addEventListener('click', () => {
       game.state = 'menu'; game.paused = true;
@@ -151,7 +153,7 @@
         const t = b.dataset.t, v = Number(b.dataset.v || 1);
         const set = (on) => {
           const T = game.input.touch;
-          if (t === 'turn' || t === 'flip') T[t] = on ? v : 0;
+          if (t === 'turn' || t === 'flip' || t === 'roll') T[t] = on ? v : 0;
           else T[t] = on;
         };
         b.addEventListener('pointerdown', (e) => { e.preventDefault(); set(true); });

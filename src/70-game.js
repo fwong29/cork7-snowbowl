@@ -4,6 +4,9 @@
 (function (C7) {
   const U = C7.util;
   const { clamp, lerp, damp, ft, toFt, DEG, TAU } = U;
+  const AXIS_X = new THREE.Vector3(1, 0, 0);
+  const AXIS_Y = new THREE.Vector3(0, 1, 0);
+  const AXIS_Z = new THREE.Vector3(0, 0, 1);
 
   class Game {
     constructor(canvas, ui) {
@@ -11,7 +14,7 @@
       this.ui = ui;
       this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
       this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
-      this.renderer.setClearColor(0xbcd9f2);
+      this.renderer.setClearColor(0xdbe4ec);
       this.camera = new THREE.PerspectiveCamera(64, 1, 0.5, 9000);
       this.input = new C7.Input(canvas);
       this.audio = new C7.Audio();
@@ -23,7 +26,8 @@
       this.camAim = new THREE.Vector3();
       this.riding = null;
       this.clock = 0;
-      this.grab = { held: 0, name: null, time: 0, best: 0 };
+      this.runTime = 0;
+      this.distanceLeft = 0;
       this.stillTime = 0;
       this._tmpV = new THREE.Vector3();
       this._q1 = new THREE.Quaternion();
@@ -57,10 +61,10 @@
       scene.fog = new THREE.Fog(S.fog, S.fogNear, S.fogFar);
       this.renderer.setClearColor(S.fog);
 
-      const sun = new THREE.DirectionalLight(S.light, 2.05);
+      const sun = new THREE.DirectionalLight(S.light, S.sunI != null ? S.sunI : 1.5);
       sun.position.set(-620, 900, 520);
       scene.add(sun);
-      scene.add(new THREE.HemisphereLight(0xdcecff, S.amb, 0.62));
+      scene.add(new THREE.HemisphereLight(S.hor, S.amb, S.hemiI != null ? S.hemiI : 1.0));
 
       scene.add(C7.scene.buildTerrain(world, S));
       const trees = C7.scene.buildTrees(world);
@@ -101,6 +105,21 @@
 
     spawn(lift) {
       const w = this.world, f = w.field;
+      const sp = w.def.spawn || {};
+      // a map can start you on a summit instead of at a lift top; point the
+      // skis down the real fall line there, nudged by `aim` if the map says so
+      if (!lift && sp.at) {
+        const p = w.proj.toWorld(sp.at[0], sp.at[1]);
+        const fl = f.fallLine(p.x, p.z);
+        const h = (fl.x || fl.z ? Math.atan2(fl.x, fl.z) : 0) + (sp.aim || 0) * DEG;
+        this.skier.reset(p.x, p.z, h);
+        this.lastLift = null;
+        this.book.close(null);
+        this.runStart = this.clock;
+        this.runTop = this.skier.pos.y;
+        this.camPos.set(p.x, this.skier.pos.y + 10, p.z + 14);
+        return;
+      }
       const L = lift || this.homeLift();
       let x, z, heading;
       if (L) {
@@ -117,7 +136,7 @@
       }
       this.skier.reset(x, z, heading);
       this.lastLift = L;
-      this.book.closeCombo();
+      this.book.close(null);
       this.runStart = this.clock;
       this.runTop = this.skier.pos.y;
       this.camPos.set(x, this.skier.pos.y + 10, z + 14);
@@ -139,7 +158,7 @@
     startRide(lift) {
       if (!lift) return;
       this.riding = { lift, t: 0, dur: Math.max(5, lift.base.distanceTo(lift.top) / 48) };
-      this.book.closeCombo();
+      this.book.close(null);
       this.rider.visible = false;
       this.hud.toast(`${lift.name} — hold F to skip`, 2200);
     }
@@ -178,27 +197,13 @@
         return;
       }
 
-      // --- grabs -------------------------------------------------
-      const held = (inp.grabQ ? 1 : 0) | (inp.grabE ? 2 : 0);
-      if (!sk.grounded && !sk.crashed && !sk.onRail) {
-        if (held) {
-          this.grab.time += dt;
-          const nm = C7.tricks.grabName(held, inp.turn, inp.flip);
-          if (nm) this.grab.name = nm;
-          this.grab.best = Math.max(this.grab.best, this.grab.time);
-        }
-      }
-
       sk.update(dt, inp, this.callbacks());
       this.checkRails();
       this.checkTrees();
 
-      // --- combo timer -------------------------------------------
-      const closed = this.book.update(dt);
-      if (closed && closed.gained > 0) {
-        this.hud.toast(`${closed.tricks.length > 1 ? `${closed.tricks.length}-trick combo  x${closed.mult.toFixed(1)}  ` : ''}+${closed.gained.toLocaleString()}`);
-        this.audio.blip('score', 1);
-      }
+      // --- run clock and the vertical still to come ------------------
+      this.runTime = this.clock - this.runStart;
+      this.distanceLeft = Math.max(0, (sk.pos.y - this.world.field.minElev) * 2.4);
 
       // --- trail name ---------------------------------------------
       const tid = this.world.field.trailIdAt(sk.pos.x, sk.pos.z);
@@ -233,36 +238,84 @@
     callbacks() {
       if (this._cb) return this._cb;
       const self = this;
+      const T = C7.tricks;
+
+      /** Pay out an open line and say what it was worth. */
+      function bank(report) {
+        const out = self.book.close(report);
+        if (!out) return;
+        // a butter on its own is a flat bonus, not a landed line
+        if (out.gained > 0 && out.tricks.length) {
+          const bits = [];
+          if (out.links > 1) bits.push(`${out.links} LINKS x${out.mult.toFixed(2).replace(/0$/, '')}`);
+          bits.push(out.call);
+          self.hud.toast(`${bits.join(' · ')}  +${out.gained.toLocaleString()}`);
+          self.audio.blip('score', 1);
+        }
+      }
+
       this._cb = {
-        onTakeoff() {
-          self.grab = { held: 0, name: null, time: 0, best: 0 };
-        },
+        onTakeoff() {},
+
         onPop(pos, charge) {
           self.spray.emit(pos.x, pos.y, pos.z, 0, 2.5, 0, Math.round(4 + charge * 8));
         },
+
+        onPressStart() { self.audio.blip('edge', 0.4); },
+
+        /** A butter is a flat bonus, and only the first four of a run score. */
+        onButter(info, sk) {
+          const b = self.book.butter(info.halfTurns);
+          self.spray.emit(sk.pos.x, sk.pos.y, sk.pos.z, 0, 1.2, 0, 6);
+          if (b.pts > 0) {
+            self.hud.showTrick(b.name, b.pts, { sub: b.factor < 1 ? `BUTTER ${self.book.butters} · ${Math.round(b.factor * 100)}%` : null });
+            self.audio.blip('score', 0.5);
+            if (!self.book.links) bank(null);
+          } else {
+            self.hud.toast('BUTTER — no more scoring this run', 1600);
+          }
+        },
+
+        /** Back on the snow: the air is judged and the line is paid. */
         onLand(report, sk) {
-          report.grab = self.grab.name;
-          report.grabTime = self.grab.time;
-          report.grabTweaked = self.grab.time > 0.85;
           self.spray.emit(sk.pos.x, sk.pos.y, sk.pos.z, 0, 2.2, 0, clamp(Math.round(report.impact), 2, 14));
           if (report.crashed) return;
           self.audio.blip('land', clamp(report.impact / 14, 0.25, 1));
-          const t = self.book.land(report);
-          if (t) self.hud.showTrick(t.name, t.pts, report.quality);
+          const t = self.book.air(report);
+          if (t) {
+            self.hud.showTrick(t.name, t.pts, {
+              repeat: t.factor < 1, sub: t.label,
+              call: T.landingCall(report).call,
+            });
+          }
+          bank(report);
         },
+
         onCrash(sk) {
           const lost = self.book.bail();
           self.audio.blip('crash', 1);
-          self.hud.toast(lost > 0 ? `Bail — lost ${lost.toLocaleString()}` : 'Bail');
+          self.hud.showTrick('CRASH', null, { call: 'CRASH', sub: lost > 0 ? `LINE LOST · ${lost.toLocaleString()}` : null });
           self.spray.emit(sk.pos.x, sk.pos.y, sk.pos.z, 0, 3, 0, 22);
         },
-        onRailOn(rail) { self.hud.toast(rail.kind === 'box' ? 'Boardslide' : '50-50', 1200); },
-        onRailOff(rail, spun, sk) {
-          const deg = Math.round(Math.abs(spun) * U.RAD / 90) * 90;
-          const pts = 120 + deg * 1.4 + rail.length * 8;
-          self.book.combo.push({ name: deg >= 90 ? `${rail.kind === 'box' ? 'Boardslide' : '50-50'} ${deg} Out` : (rail.kind === 'box' ? 'Boardslide' : '50-50'), pts: Math.round(pts) });
-          self.book.comboValue += Math.round(pts);
-          self.book.comboTimer = 3;
+
+        /** Onto a bar: the air that put you there is a link of its own. */
+        onRailOn(rail, sk, report) {
+          if (report && (Math.abs(report.spin) > 0.5 || report.airTime > 0.3)) {
+            const t = self.book.air(report);
+            if (t) self.hud.showTrick('ON ' + t.name.replace(/^SWITCH /, 'SWITCH '), t.pts, { repeat: t.factor < 1, sub: t.label });
+          }
+          self.audio.blip('rail', 0.8);
+        },
+
+        onRailSwap(quarters) { self.audio.blip('edge', 0.5); },
+
+        /** Off the bar: time on it, and every quarter turn swapped. */
+        onRailOff(rail, stats, sk) {
+          const t = self.book.rail(stats.seconds, stats.quarters);
+          if (t) {
+            const name = stats.quarters >= 1 ? `RAIL ${stats.quarters * 90}` : 'RAIL SLIDE';
+            self.hud.showTrick(name, t.pts, { sub: `${stats.seconds.toFixed(1)}s ON THE BAR` });
+          }
         },
       };
       return this._cb;
@@ -344,19 +397,28 @@
         const right = new THREE.Vector3().crossVectors(n, fwd).normalize();
         this._m.makeBasis(right, n, fwd);
         r.quaternion.setFromRotationMatrix(this._m);
-        // lean into the turn, compress through the charge
+        // lean into the turn, compress through the charge, and tip onto the
+        // ski end through a butter
         body.rotation.z = damp(body.rotation.z, -sk.edge * 0.42, 9, dt);
         body.position.y = -sk.crouch * 0.34;
-        body.rotation.x = damp(body.rotation.x, sk.crouch * 0.4 + clamp(sk.speed / 60, 0, 0.45), 8, dt);
+        const press = sk.pressing ? sk.pressLean : 0;
+        body.rotation.x = damp(
+          body.rotation.x,
+          sk.crouch * 0.4 + clamp(sk.speed / 60, 0, 0.45) - press * 0.62,
+          8, dt
+        );
       } else {
-        const qy = this._q1.setFromAxisAngle(new THREE.Vector3(0, 1, 0), sk.heading);
-        const qt = this._q2.setFromAxisAngle(new THREE.Vector3(0, 0, 1), sk.tilt);
-        const qf = this._q3.setFromAxisAngle(new THREE.Vector3(1, 0, 0), sk.flip);
-        r.quaternion.copy(qy).multiply(qt).multiply(qf);
+        // yaw, then roll about the ski line, then pitch over the toes:
+        // spin x roll x flip is what makes a cork read as a cork
+        const qy = this._q1.setFromAxisAngle(AXIS_Y, sk.heading);
+        const qr = this._q2.setFromAxisAngle(AXIS_Z, sk.roll);
+        const qf = this._q3.setFromAxisAngle(AXIS_X, sk.flip);
+        r.quaternion.copy(qy).multiply(qr).multiply(qf);
         body.position.y = 0;
-        // tuck for the grab
-        const g = this.grab.name ? 1 : 0;
-        body.rotation.x = damp(body.rotation.x, 0.55 * g, 10, dt);
+        // tuck in for a grab; arms out and open on a chill air
+        const g = sk.grabNames.length ? 1 : 0;
+        const chill = sk.chilling ? 1 : 0;
+        body.rotation.x = damp(body.rotation.x, 0.55 * g - 0.25 * chill, 10, dt);
         body.rotation.z = damp(body.rotation.z, 0, 6, dt);
       }
     }
@@ -365,8 +427,8 @@
       const sk = this.skier;
       const air = !sk.grounded && !sk.onRail;
       const spd = sk.speed;
-      const dist = lerp(8.5, 15.5, clamp(spd / 38, 0, 1)) + (air ? 3.5 : 0);
-      const high = lerp(3.0, 4.4, clamp(spd / 38, 0, 1)) + (air ? 2.2 : 0);
+      const dist = lerp(6.4, 11.8, clamp(spd / 38, 0, 1)) + (air ? 3.0 : 0);
+      const high = lerp(2.3, 3.4, clamp(spd / 38, 0, 1)) + (air ? 1.9 : 0);
 
       // look along travel, not along the skis, so spins don't whip the view
       let dirX = sk.vel.x, dirZ = sk.vel.z;

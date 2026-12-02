@@ -5,10 +5,18 @@
   const U = C7.util;
   const { clamp, lerp, smoothstep, ft, DEG } = U;
 
+  /* Cork7's own light: high-key and overcast, the snow almost white, the
+     distance washing out into the sky rather than going blue. `sunI` and
+     `hemiI` are the two light intensities the scene is lit with. */
   const SKIES = {
-    bluebird: { top: 0x1d58b0, hor: 0xbcd9f2, sun: 0xfff6e0, fog: 0xc8dcef, light: 0xfff4e2, amb: 0x9ab8d8, fogNear: 1700, fogFar: 7600 },
-    dusk:     { top: 0x1a1f45, hor: 0xe8906a, sun: 0xffd9a0, fog: 0x8f7a94, light: 0xffc79a, amb: 0x6a6a99, fogNear: 900, fogFar: 4600 },
-    storm:    { top: 0x4a5668, hor: 0xc2ccd8, sun: 0xe8eef5, fog: 0xbcc6d2, light: 0xdfe8f2, amb: 0x8d9bab, fogNear: 450, fogFar: 2600 },
+    overcast: { top: 0xa6bbcd, hor: 0xeef2f6, sun: 0xffffff, fog: 0xe6ecf1, light: 0xffffff, amb: 0xd6e0e8,
+                fogNear: 220, fogFar: 2400, sunI: 1.05, hemiI: 1.35 },
+    bluebird: { top: 0x4e86c6, hor: 0xd8e8f6, sun: 0xfff8ec, fog: 0xd3e3f1, light: 0xfffaf0, amb: 0xbdd2e6,
+                fogNear: 520, fogFar: 4200, sunI: 1.5, hemiI: 1.08 },
+    dusk:     { top: 0x2a2f58, hor: 0xeaa07c, sun: 0xffd9a0, fog: 0xb6a2b4, light: 0xffd4ae, amb: 0x8f8fb5,
+                fogNear: 700, fogFar: 3800, sunI: 1.45, hemiI: 0.95 },
+    storm:    { top: 0x6b7686, hor: 0xd3dae2, sun: 0xeef3f8, fog: 0xcdd6de, light: 0xe8eff6, amb: 0xb3bfcb,
+                fogNear: 300, fogFar: 2100, sunI: 0.7, hemiI: 1.45 },
   };
 
   /* ---------------- snow surface texture ----------------
@@ -77,12 +85,12 @@
     const uvs = new Float32Array(count * 2);
     const treeline = ft(world.def.treelineFt ?? 11400);
 
-    const cSnow = new THREE.Color(0xeaf1fb);     // off-piste, wind-worked
-    const cGroom = new THREE.Color(0xfdfeff);   // freshly pisted corduroy
-    const cShade = new THREE.Color(0x6d8fbd);
-    const cWarm = new THREE.Color(0xfff6e4);
-    const cRock = new THREE.Color(0x6b6256);
-    const cDirt = new THREE.Color(0x7d7f72);
+    const cSnow = new THREE.Color(0xf1f5fa);     // off-piste, wind-worked
+    const cGroom = new THREE.Color(0xfbfdff);   // freshly pisted corduroy
+    const cShade = new THREE.Color(0xa8bccf);
+    const cWarm = new THREE.Color(0xfefdf8);
+    const cRock = new THREE.Color(0x7d8794);
+    const cDirt = new THREE.Color(0x8d9088);
     const tmp = new THREE.Color();
 
     let p = 0;
@@ -93,8 +101,8 @@
         const g = f.groomAt(x, z);
         const y = f.demAt(x, z) + f.detailAt(x, z, g);
         pos[p] = x; pos[p + 1] = y; pos[p + 2] = z;
-        uvs[(p / 3) * 2] = (x - f.x0) / 17;      // one tile per 17 m
-        uvs[(p / 3) * 2 + 1] = (z - f.z0) / 17;
+        uvs[(p / 3) * 2] = (x - f.x0) / 26;      // one tile per 26 m
+        uvs[(p / 3) * 2 + 1] = (z - f.z0) / 26;
 
         // slope for shading and for exposing rock on the steeps
         const hL = f.demAt(x - 14, z), hR = f.demAt(x + 14, z);
@@ -108,7 +116,7 @@
         tmp.copy(cSnow).lerp(cGroom, g);
         // only a hint of baked shading - the directional light does the rest,
         // otherwise the two stack up and flatten the whole face to grey
-        tmp.lerp(cShade, clamp(1 - lit, 0, 1) * 0.40);
+        tmp.lerp(cShade, clamp(1 - lit, 0, 1) * 0.30);
         if (lit > 1.0) tmp.lerp(cWarm, Math.min((lit - 1.0) * 0.55, 0.4));
         const alpine = clamp((y - treeline) / 140, 0, 1);
         const bare = clamp((slope - 36 * DEG) / (16 * DEG), 0, 1) * (0.35 + 0.65 * alpine);
@@ -139,7 +147,7 @@
 
     const tex = snowTexture();
     const mat = new THREE.MeshLambertMaterial({
-      vertexColors: true, map: tex, bumpMap: tex, bumpScale: 1.7,
+      vertexColors: true, map: tex, bumpMap: tex, bumpScale: 0.55,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
@@ -151,15 +159,30 @@
     const f = world.field;
     const treeline = ft(world.def.treelineFt ?? 11400);
     const rng = U.makeRng(4242);
-    const MAX = 20000;
+    const MAX = 16000;
 
-    // one 5-sided cone per tree: ~10 triangles, so 20k of them stay cheap
-    const geo = new THREE.ConeGeometry(1.0, 1, 5);
+    // One cone per tree. It needs height segments as well as radial ones:
+    // with a single band the only vertices are the apex and the base ring,
+    // so a snow cap painted into the vertex colours would just smear into a
+    // gradient down the whole tree.
+    const geo = new THREE.ConeGeometry(1.0, 1, 6, 3);
     geo.translate(0, 0.5, 0);
     // three multiplies instanceColor into vColor, but only applies vColor when
     // USE_COLOR is set - so the geometry needs a (white) colour attribute too.
-    const white = new Float32Array(geo.attributes.position.count * 3).fill(1);
-    geo.setAttribute('color', new THREE.BufferAttribute(white, 3));
+    // Snow sits on the branches: the cone's own vertex colour runs from the
+    // instance tint at the base to near-white at the apex, so every tree gets
+    // a cap for free. Three multiplies instanceColor into vColor, and only
+    // applies vColor at all when USE_COLOR is set, so this attribute is both
+    // the cap and the thing that makes the instance tint show up.
+    const pA = geo.attributes.position;
+    const shade = new Float32Array(pA.count * 3);
+    for (let i = 0; i < pA.count; i++) {
+      const t = clamp(pA.getY(i), 0, 1);               // 0 base .. 1 apex
+      const cap = smoothstep(clamp((t - 0.52) / 0.30, 0, 1));
+      const v = lerp(1, 11.5, cap);                    // whitens the dark tint
+      shade[i * 3] = v; shade[i * 3 + 1] = v * 0.94; shade[i * 3 + 2] = v * 0.98;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(shade, 3));
 
     const mat = new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true });
     const inst = new THREE.InstancedMesh(geo, mat, MAX);
@@ -185,14 +208,14 @@
       if (fl.slope > 41 * DEG) continue;
 
       const h = lerp(7, 19, rng() * rng() + 0.2);
-      const w = h * lerp(0.30, 0.46, rng());
+      const w = h * lerp(0.30, 0.44, rng());
       scl.set(w, h, w);
       qt.setFromAxisAngle(new THREE.Vector3(0, 1, 0), rng() * Math.PI * 2);
       pv.set(x, y - h * 0.08, z);
       m.compose(pv, qt, scl);
       inst.setMatrixAt(n, m);
-      const tint = 0.68 + rng() * 0.5;
-      col.setRGB(0.13 * tint, 0.30 * tint, 0.19 * tint);
+      const tint = 0.70 + rng() * 0.38;
+      col.setRGB(0.070 * tint, 0.150 * tint, 0.135 * tint);
       inst.setColorAt(n, col);
       spots.push(x, z, w * 0.55);
       n++;
@@ -532,7 +555,12 @@
       },
       vertexShader: `varying float vH; void main(){ vH = normalize(position).y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }`,
       fragmentShader: `uniform vec3 top; uniform vec3 hor; varying float vH;
-        void main(){ float t = clamp(vH*1.15+0.08, 0.0, 1.0); gl_FragColor = vec4(mix(hor, top, pow(t,0.72)), 1.0); }`,
+        void main(){
+          // a long, soft climb out of the horizon haze, the way an overcast
+          // day actually looks - no hard band where the sky meets the snow
+          float t = clamp(vH * 0.92 + 0.04, 0.0, 1.0);
+          gl_FragColor = vec4(mix(hor, top, pow(t, 1.45)), 1.0);
+        }`,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;

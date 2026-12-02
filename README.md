@@ -11,18 +11,34 @@ No build step needed to run it, no assets to download, no network required.
 
 ## Controls
 
+Cork7's own control scheme, on the key set `Q W E A S D J K L` + `Shift`.
+
 | Key | On snow | In the air |
 |---|---|---|
-| `A` / `D` | Turn | Spin |
-| `W` / `S` | Tuck / brake | Flip |
-| `Space` | Hold to charge, release to pop | — |
-| `Q` / `E` | — | Grab (steer for variants) |
+| `A` / `D` | Carve left / right | Spin left / right |
+| `W` | Pole, tuck | Frontflip |
+| `S` | Brake | Backflip |
+| `J` / `L` | — | Air roll (sideflip) |
+| `K` | Nose butter — `K`+`S` for tail | — |
+| `Space` | Load, release to pop | Pop off a rail |
+| `Shift` | — | Mute grab |
+| `Q` | — | Tail grab |
+| `E` | — | Japan grab |
+| `↓` | — | Chill: the whole air at half speed |
 | `F` | Ride the lift (hold to skip) | — |
-| `R` | Reset to the top | — |
-| `M` / `Esc` | Trail map / pause | |
+| `R` | Restart | — |
+| `M` / `Esc` | Trail map / menu | |
 
-Spin and flip together and the rotation axis tilts — that's the cork. Gamepad and
-touch both work.
+**The axis is set at the lip.** A spin with `S` held is a **cork** (thrown
+backward), with `W` a **bio** (thrown forward), with `J`/`L` a **flatspin** (flat
+over a shoulder). A spin added after the lip only tilts the flip. `J`/`L` on
+their own is a sideflip. A charged pop spins and flips faster; a chill air turns
+at half speed with the arms out.
+
+**The butter.** `K` bites the ski tip (`K`+`S` the tail), `A`/`D` drives the
+pivot, and the press is live for up to 1.5 s — let go early to rebound off the
+flex. There is a one-second cooldown and you cannot butter on a rail. Arrow keys
+mirror `W`, `J` and `L`; gamepad and touch both work.
 
 ## How accurate is the mountain?
 
@@ -36,6 +52,28 @@ summits:
 | Humphreys Peak | 12,620 ft | 12,633 ft |
 | Agassiz Peak | 12,334 ft | 12,356 ft |
 | Hart Prairie base | ~9,210 ft | ~9,200 ft |
+
+### The whole mountain
+
+`Snowbowl — Whole Mountain` is a second map on a separate, wider survey: 240 × 240
+posts at roughly 33 m spacing across 35.300–35.372 N, 111.645–111.725 W, again
+with no gaps. That is the entire San Francisco Peaks massif rather than the ski
+area — 8,221 ft to 12,618 ft, about 4,400 ft of vertical, roughly 8 × 7 km. You
+start on the summit of Humphreys and can ride any aspect off the crater rim: the
+west face down to the lodges, the Inner Basin inside the crater toward Lockett
+Meadow, Snowslide and Abineau and Bear Jaw off the north ridge, Weatherford and
+Schultz to the south. Nothing on it is groomed and nothing is roped. The resort's
+lifts still run, so the west face laps.
+
+The summits are the local maxima of the survey grid itself, not placed by hand:
+
+| Point | Game | Actual |
+|---|---|---|
+| Humphreys Peak | 12,618 ft | 12,633 ft |
+| Agassiz Peak | 12,332 ft | 12,356 ft |
+| Fremont Peak | 11,955 ft | 11,969 ft |
+| Aubineau Peak | 11,817 ft | ~11,838 ft |
+| Rees Peak | 11,465 ft | 11,474 ft |
 
 **The lifts match the published specs.** Each lift is anchored at its lower
 terminal, walked up the real terrain until it gains the resort's published
@@ -70,16 +108,17 @@ environment. That is the one remaining gap.
 src/
   00-core.js        maths, RNG, unit conversion, local map projection
   10-terrain.js     heightfield, bilinear sampling, grooming raster, fall-line routing
-  20-maps.js        Snowbowl definition (trails, lifts, parks, POIs) + procedural maps
+  20-maps.js        the two Snowbowl maps (trails, lifts, parks, POIs) + procedural maps
   30-physics.js     carve/skid ground model, air rotation, landing judgement, rails
-  40-tricks.js      trick naming vocabulary, scoring, combo and repeat decay
+  40-tricks.js      trick naming and the Cork7 judging sheet (D/A/E/V/F)
   50-world.js       world assembly: routes runs, solves lifts, places kickers
   55-scene.js       terrain mesh, forest, lifts, snow texture, rider, particles
   60-hud.js         input (keyboard/gamepad/touch) and HUD
   65-audio.js       synthesised wind, carve and impact — no audio files
   70-game.js        camera, lift rides, grabs, tree collision, main step
   80-boot.js        DOM wiring, map select, trail map sheet
-  maps/snowbowl-dem.js   the packed elevation grid (uint16, base64)
+  maps/snowbowl-dem.js   the ski area's elevation grid (uint16, base64)
+  maps/massif-dem.js     the whole massif's elevation grid
   index.template.html    page shell, styles, menus
 vendor/             Three.js r160 (MIT)
 build.js            concatenates the above into index.html
@@ -91,8 +130,29 @@ network dependency at all — it runs offline and from `file://`.
 
 ## Scoring
 
-Points come from rotation, inversions, air time, height and grab duration, scaled
-by how clean the landing is. Switch take-offs and landings pay more. Chaining
-tricks before the combo timer expires multiplies the lot. Repeating a trick you
-have already landed pays 55% of the last one, so a run of eight different tricks
-beats eight of the same.
+This is the [Cork7 Official Judging Sheet](https://cork7.com/judging) (Season 03,
+Edition 5), implemented criterion by criterion in `src/40-tricks.js`:
+
+| | Criterion | |
+|---|---|---|
+| **D** | Difficulty | `2,000 × turns²`, **+15%** each time upside down, **×1.25** switch |
+| **A** | Amplitude | **+180** a second off the snow, **+48** a metre above it |
+| **E** | Execution | grab up to **×1.35** on the rotation, plus 1,120/s held and 400 a style; a stomp adds **600** and **15%** of the line |
+| **V** | Variety | the last 3 landed tricks pay **100% / 70% / 45% / 30%** |
+| **F** | Flow | every link after the first adds a quarter: **×1.25, ×1.5, ×1.75…** |
+
+So a 360 is 2,000 and a 720 is 8,000 — four times as much, not twice. On a spin
+with plain flips the judge takes the larger of the two counts, never their sum.
+Rails pay 1,000 a second on the bar and 600 a quarter turn swapped or hopped.
+Butters are a flat bonus (200 / 400 / 800 for a press, a 180 and a 360), only the
+first four of a run score, and they are never multiplied. A crash loses the whole
+line.
+
+`C7.tricks.selfTest()` reproduces the sheet's own worked example — a switch
+double cork 1440 with a mute grab held 1.5 s, 3.2 s in the air, 8 m high,
+stomped — and gets its published **78,846**.
+
+## Credit
+
+Cork7 is by its own authors at [cork7.com](https://cork7.com); this is an
+independent tribute built on real Arizona terrain, not affiliated with them.

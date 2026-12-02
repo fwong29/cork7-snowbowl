@@ -52,6 +52,7 @@
       this.maskNx = 0; this.maskNz = 0;
       this.detailSeed = 1337;
       this.moguls = 1.0;
+      this.features = [];
     }
 
     /** raw bilinear DEM elevation at world (x,z), clamped at the edges */
@@ -97,8 +98,10 @@
       const rough = (1 - groom) * this.moguls;
       if (rough > 0.001) {
         // off-piste: moguls and wind texture
-        d += vnoise(x * 0.075, z * 0.075, s + 13) * 1.25 * rough;
-        d += vnoise(x * 0.185, z * 0.185, s + 29) * 0.45 * rough;
+        // the render mesh has ~12 m posts, so anything finer than about 25 m
+        // cannot be drawn and only shows up as a diamond grid of aliasing
+        d += vnoise(x * 0.040, z * 0.040, s + 13) * 1.30 * rough;
+        d += vnoise(x * 0.050, z * 0.050, s + 29) * 0.42 * rough;
       }
       // grooming planes the corridor without erasing its roll
       return d * (1 - 0.42 * groom);
@@ -109,6 +112,9 @@
       const g = this.groomAt(x, z);
       return this.demAt(x, z) + this.detailAt(x, z, g);
     }
+
+    /** true over a built feature; overridden once park features exist */
+    onFeature() { return false; }
 
     /** surface normal by central differences */
     normalAt(x, z, out) {

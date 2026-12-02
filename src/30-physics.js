@@ -1,13 +1,32 @@
 /* ============================================================
    Cork7 AZ — skier physics
-   Ground: carve/skid model on the heightfield. Air: free body with
-   spin / flip / cork-tilt integrated from input.
+
+   Ground: a carve/skid model on the heightfield, plus the butter
+   press. Air: a free body with three driven axes — spin (yaw),
+   flip (pitch) and roll — and the off-axis character latched at
+   the lip the way Cork7 does it:
+
+     spin + S   -> CORK      (axis thrown backward)
+     spin + W   -> BIO       (axis thrown forward)
+     spin + J/L -> FLATSPIN  (flat over a shoulder)
+     J/L alone  -> SIDEFLIP
+     DOWN held off the lip -> chill: the whole air at half speed
    ============================================================ */
 (function (C7) {
   const U = C7.util;
   const { clamp, lerp, damp, DEG, TAU, angDelta } = U;
 
   const G = 9.81;
+
+  /* --- the window after take-off in which the axis is still settable --- */
+  const LIP = 0.26;
+  /* --- how far the body goes over per turn of an off-axis spin --- */
+  const OVER_PER_TURN = 0.5;
+  /* --- butter press --- */
+  const PRESS_MAX = 1.5;
+  const PRESS_MIN = 0.25;
+  const PRESS_COOLDOWN = 1.0;
+  const PRESS_TURN_RATE = 3.4;    // rad/s, so about a half turn a second
 
   class Skier {
     constructor(field) {
@@ -22,27 +41,47 @@
       // body orientation while airborne
       this.spin = 0;                // accumulated yaw, radians (signed)
       this.flip = 0;                // accumulated pitch, radians (signed)
-      this.tilt = 0;                // cork axis tilt, radians
-      this.maxTilt = 0;
+      this.roll = 0;                // accumulated roll, radians (signed)
       this.spinRate = 0;
       this.flipRate = 0;
+      this.rollRate = 0;
+      this.axis = null;             // null | 'cork' | 'bio' | 'flatspin'
+      this.chilling = false;
+      this.popBoost = 1;
+
+      // grabs
+      this.grabNames = [];          // distinct grabs, in the order taken
+      this.grabHold = 0;            // best single hold, seconds
+      this.grabTotal = 0;           // every grab added up
+      this._grabTimers = { MUTE: 0, TAIL: 0, JAPAN: 0 };
+
+      // butter press
+      this.pressing = false;
+      this.pressSide = 1;           // +1 nose, -1 tail
+      this.pressTime = 0;
+      this.pressTurn = 0;
+      this.pressCooldown = 0;
+      this.pressLean = 0;           // visual, -1..1
 
       this.airTime = 0;
       this.airHeight = 0;
       this.takeoffY = 0;
+      this.offFeature = false;
       this.switchTakeoff = false;
       this.lastGroundNormal = new THREE.Vector3(0, 1, 0);
 
-      // ride stance: +1 regular, -1 switch (skiing backwards)
-      this.stance = 1;
-
-      this.charge = 0;              // jump pre-load, 0..1
-      this.crouch = 0;              // visual compression
-      this.edge = 0;                // -1..1 current edge angle
-      this.carveQuality = 0;        // 0 skid .. 1 clean carve
+      this.stance = 1;              // +1 regular, -1 switch
+      this.charge = 0;              // pop pre-load, 0..1
+      this.crouch = 0;
+      this.edge = 0;
+      this.carveQuality = 0;
       this.speed = 0;
+
       this.onRail = null;
       this.railT = 0;
+      this.railTime = 0;
+      this.railQuarters = 0;
+      this.railHops = [];
       this.groundGrip = 1;
 
       this._n = new THREE.Vector3();
@@ -58,11 +97,24 @@
       this.vel.set(0, 0, 0);
       this.heading = heading;
       this.grounded = true; this.crashed = false; this.crashTimer = 0;
-      this.spin = this.flip = this.tilt = this.maxTilt = 0;
-      this.spinRate = this.flipRate = 0;
+      this.clearAir();
       this.airTime = 0; this.airHeight = 0;
       this.stance = 1; this.charge = 0; this.crouch = 0;
       this.onRail = null;
+      this.pressing = false; this.pressTime = 0; this.pressTurn = 0; this.pressCooldown = 0;
+      this.pressLean = 0;
+    }
+
+    clearAir() {
+      this.spin = this.flip = this.roll = 0;
+      this.spinRate = this.flipRate = this.rollRate = 0;
+      this.axis = null;
+      this.chilling = false;
+      this.popBoost = 1;
+      this.grabNames = [];
+      this.grabHold = 0;
+      this.grabTotal = 0;
+      this._grabTimers.MUTE = this._grabTimers.TAIL = this._grabTimers.JAPAN = 0;
     }
 
     /** direction the skis point, flattened to the slope plane */
@@ -74,37 +126,9 @@
     }
 
     update(dt, input, world) {
-      if (this.crashed) {
-        this.crashTimer -= dt;
-        this.vel.multiplyScalar(Math.exp(-2.6 * dt));
-        this.vel.y -= G * dt;
-        this.pos.addScaledVector(this.vel, dt);
-        const hg = this.field.heightAt(this.pos.x, this.pos.z);
-        if (this.pos.y < hg) { this.pos.y = hg; this.vel.y = 0; this.vel.multiplyScalar(0.7); }
-        this.speed = this.vel.length();
-        // get up, point downhill, push off again
-        if (this.crashTimer <= 0) {
-          this.crashed = false;
-          this.grounded = true;
-          this.onRail = null;
-          this.stance = 1;
-          this.charge = 0; this.crouch = 0; this.edge = 0;
-          this.spin = this.flip = this.tilt = this.maxTilt = 0;
-          this.spinRate = this.flipRate = 0;
-          this.pos.y = this.field.heightAt(this.pos.x, this.pos.z);
-          const fl = this.field.fallLine(this.pos.x, this.pos.z);
-          if (fl.x || fl.z) {
-            this.heading = Math.atan2(fl.x, fl.z);
-            this.vel.set(fl.x * 2.2, 0, fl.z * 2.2);
-          } else {
-            this.vel.set(0, 0, 0);
-          }
-          this.field.normalAt(this.pos.x, this.pos.z, this.lastGroundNormal);
-          if (world && world.onRecover) world.onRecover(this);
-        }
-        return;
-      }
+      if (this.pressCooldown > 0) this.pressCooldown -= dt;
 
+      if (this.crashed) { this.crashStep(dt, world); return; }
       if (this.onRail) { this.updateRail(dt, input, world); return; }
 
       const f = this.field;
@@ -117,50 +141,76 @@
       this.speed = this.vel.length();
     }
 
+    crashStep(dt, world) {
+      this.crashTimer -= dt;
+      this.vel.multiplyScalar(Math.exp(-2.6 * dt));
+      this.vel.y -= G * dt;
+      this.pos.addScaledVector(this.vel, dt);
+      const hg = this.field.heightAt(this.pos.x, this.pos.z);
+      if (this.pos.y < hg) { this.pos.y = hg; this.vel.y = 0; this.vel.multiplyScalar(0.7); }
+      this.speed = this.vel.length();
+      if (this.crashTimer <= 0) {
+        this.crashed = false;
+        this.grounded = true;
+        this.onRail = null;
+        this.stance = 1;
+        this.charge = 0; this.crouch = 0; this.edge = 0;
+        this.pressing = false; this.pressTime = 0; this.pressTurn = 0; this.pressLean = 0;
+        this.clearAir();
+        this.pos.y = this.field.heightAt(this.pos.x, this.pos.z);
+        const fl = this.field.fallLine(this.pos.x, this.pos.z);
+        if (fl.x || fl.z) {
+          this.heading = Math.atan2(fl.x, fl.z);
+          this.vel.set(fl.x * 2.2, 0, fl.z * 2.2);
+        } else this.vel.set(0, 0, 0);
+        this.field.normalAt(this.pos.x, this.pos.z, this.lastGroundNormal);
+        if (world && world.onRecover) world.onRecover(this);
+      }
+    }
+
     /* ---------------- on snow ---------------- */
     groundStep(dt, input, groundY, n, world) {
       const { f, r } = this.skiFrame(n);
       const v = this.vel;
+      const spd = Math.hypot(v.x, v.z);
+      this.onFeature = this.field.onFeature(this.pos.x, this.pos.z);
+
+      // --- the butter press -----------------------------------------
+      this.butterStep(dt, input, spd, world);
 
       // --- steering -------------------------------------------------
-      const spd = Math.hypot(v.x, v.z);
-      // agility falls off with speed: long arcs at mach, quick pivots when slow
       const agility = lerp(3.4, 1.15, clamp(spd / 26, 0, 1));
-      const steer = input.turn * agility * this.stance;
+      // while pressed on one ski end, the carve input drives the pivot instead
+      const steer = this.pressing ? 0 : input.turn * agility * this.stance;
       this.heading += steer * dt;
-      this.edge = damp(this.edge, input.turn, 11, dt);
+      this.edge = damp(this.edge, this.pressing ? 0 : input.turn, 11, dt);
 
       // --- forces along the slope ----------------------------------
-      // gravity projected onto the surface
       const gDotN = -G * n.y;
       const ax = -n.x * gDotN, ay = -G - n.y * gDotN, az = -n.z * gDotN;
       v.x += ax * dt; v.y += ay * dt; v.z += az * dt;
 
-      // decompose into ski-aligned components
       let vF = v.dot(f), vR = v.dot(r);
 
-      // edge grip: how hard the ski resists sliding sideways.
-      // braking (S) deliberately breaks the edge free into a skid.
-      const braking = input.brake;
+      const braking = this.pressing ? 0 : input.brake;
       const gripBase = lerp(9.5, 2.6, braking) * this.groundGrip;
-      const edgeLoad = Math.abs(this.edge);
-      const grip = gripBase * lerp(0.72, 1.3, edgeLoad);
+      const grip = gripBase * lerp(0.72, 1.3, Math.abs(this.edge));
       const vRafter = vR * Math.exp(-grip * dt);
       const scrub = Math.abs(vR - vRafter);
       this.carveQuality = clamp(1 - Math.abs(vR) / 7, 0, 1);
       this.sprayRate = clamp(scrub * 2.3 + braking * spd * 0.22, 0, 40);
       vR = vRafter;
 
-      // forward resistance: snow drag + aero. tuck (W) cheats the wind.
-      const tuck = input.tuck;
-      const aero = lerp(0.0036, 0.0016, tuck);
-      const snow = lerp(0.95, 0.55, tuck) + braking * 7.5 + (1 - this.field.groomAt(this.pos.x, this.pos.z)) * 0.85;
+      const tuck = this.pressing ? 0 : input.tuck;
+      const aero = lerp(0.0105, 0.0047, tuck);
+      const snow = lerp(0.95, 0.55, tuck) + braking * 7.5 +
+        (1 - this.field.groomAt(this.pos.x, this.pos.z)) * 0.85 +
+        (this.pressing ? 0.9 : 0);
       const resist = (snow * 0.35 + aero * vF * vF) * dt;
       vF -= Math.sign(vF) * Math.min(Math.abs(vF), resist);
       if (vF < 0 && !braking) vF = Math.max(vF, -4);
 
       v.copy(f).multiplyScalar(vF).addScaledVector(r, vR);
-      // keep a little normal velocity so rollovers launch naturally
       v.addScaledVector(n, Math.min(0, this.vel.dot(n)));
 
       // --- charge & pop --------------------------------------------
@@ -170,33 +220,71 @@
       // --- integrate -----------------------------------------------
       this.pos.addScaledVector(v, dt);
       const newGround = this.field.heightAt(this.pos.x, this.pos.z);
-
-      // terrain falling away faster than the skier = natural takeoff
       const drop = this.pos.y - newGround;
       if (drop > 0.42) {
         this.launch(input, n, world);
       } else {
         this.pos.y = newGround;
         const nn = this.field.normalAt(this.pos.x, this.pos.z, this._n);
-        // project velocity back onto the new surface
         const into = v.dot(nn);
         if (into < 0) v.addScaledVector(nn, -into);
         this.lastGroundNormal.copy(nn);
-
-        // released pop while still on snow = ollie
         if (!input.jump && this.charge > 0.04) this.launch(input, nn, world, true);
       }
       if (!input.jump) this.charge = 0;
     }
 
+    /**
+     * Nose and tail butters. K arms the press (K + S takes the tail);
+     * the ski end bites, A/D drives the pivot, and the press is live for
+     * up to a second and a half. Let go early to rebound off the flex.
+     */
+    butterStep(dt, input, spd, world) {
+      if (this.pressing) {
+        this.pressTime += dt;
+        this.pressTurn += input.turn * PRESS_TURN_RATE * dt * this.pressSide;
+        this.heading += input.turn * PRESS_TURN_RATE * dt * this.pressSide;
+        this.pressLean = damp(this.pressLean, this.pressSide, 9, dt);
+        if (!input.butter || this.pressTime >= PRESS_MAX || spd < 1.4) {
+          this.releasePress(world);
+        }
+        return;
+      }
+      this.pressLean = damp(this.pressLean, 0, 8, dt);
+      if (input.butter && this.pressCooldown <= 0 && spd > 2.2 && !this.onRail) {
+        this.pressing = true;
+        this.pressSide = input.flip > 0.3 ? -1 : 1;   // K + S = tail
+        this.pressTime = 0;
+        this.pressTurn = 0;
+        if (world && world.onPressStart) world.onPressStart(this);
+      }
+    }
+
+    releasePress(world) {
+      const t = this.pressTime;
+      const halfTurns = Math.round(Math.abs(this.pressTurn) / Math.PI);
+      this.pressing = false;
+      this.pressTime = 0;
+      this.pressCooldown = PRESS_COOLDOWN;
+      const turned = this.pressTurn;
+      this.pressTurn = 0;
+      if (t >= PRESS_MIN && world && world.onButter) {
+        world.onButter({ seconds: t, halfTurns, side: this.pressSide, turned }, this);
+      }
+      // rebound off the flex
+      if (t < PRESS_MAX) this.vel.y += lerp(0.4, 1.9, clamp(t / PRESS_MAX, 0, 1));
+    }
+
     launch(input, n, world, ollie = false) {
+      if (this.pressing) this.releasePress(world);
       this.grounded = false;
       this.airTime = 0;
       this.takeoffY = this.pos.y;
       this.airHeight = 0;
       this.switchTakeoff = this.stance < 0;
-      this.spin = 0; this.flip = 0; this.tilt = 0; this.maxTilt = 0;
-      this.spinRate = 0; this.flipRate = 0;
+      this.offFeature = !!this.onFeature;
+      this.clearAir();
+      this.popBoost = 1 + this.charge * 0.5;          // a charged pop spins faster
       if (ollie || this.charge > 0.02) {
         const pop = 2.2 + this.charge * 6.4;
         this.vel.addScaledVector(n, pop);
@@ -212,23 +300,47 @@
       this.airTime += dt;
       this.airHeight = Math.max(this.airHeight, this.pos.y - groundY);
 
-      // spin: A/D. flip: W/S. holding both tilts the axis -> cork.
-      const spinTarget = input.turn * 10.5;
-      const flipTarget = input.flip * 7.6;
+      this.grabStep(dt, input);
+
+      // --- the axis is set at the lip -------------------------------
+      if (this.airTime <= LIP) {
+        if (input.chill) this.chilling = true;
+        if (Math.abs(input.turn) > 0.4) {
+          if (Math.abs(input.roll) > 0.4) this.axis = 'flatspin';
+          else if (input.flip > 0.4) this.axis = 'cork';
+          else if (input.flip < -0.4) this.axis = 'bio';
+        }
+      }
+
+      // arms out on a chill air: everything turns at half speed
+      const style = this.chilling ? 0.5 : 1;
+      const boost = this.popBoost * style;
+
+      const spinTarget = input.turn * 10.5 * boost;
       this.spinRate = damp(this.spinRate, spinTarget, input.turn ? 6.5 : 10.5, dt);
-      this.flipRate = damp(this.flipRate, flipTarget, input.flip ? 6.0 : 9.5, dt);
-
       this.spin += this.spinRate * dt;
-      this.flip += this.flipRate * dt;
-
-      // cork tilt grows while spin and flip are driven together
-      const combo = Math.min(Math.abs(this.spinRate) / 8, 1) * Math.min(Math.abs(this.flipRate) / 5.5, 1);
-      const tiltTarget = combo * 58 * DEG * Math.sign(this.spinRate || 1);
-      this.tilt = damp(this.tilt, tiltTarget, 4.2, dt);
-      this.maxTilt = Math.max(this.maxTilt, Math.abs(this.tilt));
-
-      // the skis follow the spin so the landing check means something
       this.heading += this.spinRate * dt;
+
+      if (this.axis === 'cork' || this.axis === 'bio') {
+        // the axis is tilted: the body goes over as it comes round
+        const sign = this.axis === 'cork' ? 1 : -1;
+        this.flipRate = Math.abs(this.spinRate) * OVER_PER_TURN * sign;
+        this.flip += this.flipRate * dt;
+        // a spin added later only tilts the flip further
+        this.rollRate = damp(this.rollRate, input.roll * 3.0 * boost, 6, dt);
+        this.roll += this.rollRate * dt;
+      } else if (this.axis === 'flatspin') {
+        const sign = Math.sign(input.roll || this.rollRate || 1);
+        this.rollRate = Math.abs(this.spinRate) * OVER_PER_TURN * sign;
+        this.roll += this.rollRate * dt;
+        this.flipRate = damp(this.flipRate, input.flip * 3.0 * boost, 6, dt);
+        this.flip += this.flipRate * dt;
+      } else {
+        this.flipRate = damp(this.flipRate, input.flip * 7.6 * boost, input.flip ? 6.0 : 9.5, dt);
+        this.flip += this.flipRate * dt;
+        this.rollRate = damp(this.rollRate, input.roll * 7.0 * boost, input.roll ? 6.0 : 9.5, dt);
+        this.roll += this.rollRate * dt;
+      }
 
       v.y -= G * dt;
       const drag = 0.0021;
@@ -238,17 +350,33 @@
 
       const gy = this.field.heightAt(this.pos.x, this.pos.z);
 
-      // Landing assist: once the rider stops driving the spin and the snow is
-      // close, ease the skis toward the nearest clean angle. Keeps a slightly
-      // long rotation from turning into an unfair bail.
-      if (Math.abs(this.spinRate) < 1.6 && Math.hypot(v.x, v.z) > 1.2) {
-        const toGround = this.pos.y - gy;
-        if (toGround < 7) {
+      // --- spotting the landing -------------------------------------
+      // A rider picks the snow up out of the corner of their eye and pulls
+      // out of the rotation. Once the sticks are released and the snow is
+      // close, the body comes back over the skis and the skis come back to
+      // the line of travel. Without this an off-axis trick could only ever
+      // be landed by nailing the flip to the degree.
+      const toGround = this.pos.y - gy;
+      if (toGround < 8) {
+        const near = clamp(1 - toGround / 8, 0, 1);
+
+        // body back upright: pull the flip and roll to the nearest full turn
+        if (Math.abs(input.flip) < 0.4 && Math.abs(input.turn) < 0.4) {
+          const want = Math.round(this.flip / TAU) * TAU;
+          this.flip += (want - this.flip) * clamp(near * 4.2 * dt, 0, 1);
+        }
+        if (Math.abs(input.roll) < 0.4 && Math.abs(input.turn) < 0.4) {
+          const wantR = Math.round(this.roll / TAU) * TAU;
+          this.roll += (wantR - this.roll) * clamp(near * 4.2 * dt, 0, 1);
+        }
+
+        // skis back to the line of travel, forwards or switch
+        if (Math.abs(this.spinRate) < 1.6 && Math.hypot(v.x, v.z) > 1.2) {
           const travel = Math.atan2(v.x, v.z);
           const dF = angDelta(this.heading, travel);
           const dS = angDelta(this.heading, travel + Math.PI);
           const best = Math.abs(dF) < Math.abs(dS) ? dF : dS;
-          this.heading += best * clamp(1 - toGround / 7, 0, 1) * 5.5 * dt;
+          this.heading += best * near * 5.5 * dt;
         }
       }
       if (this.pos.y <= gy) {
@@ -257,8 +385,23 @@
       }
     }
 
-    /** returns a landing report; the trick system turns it into a score */
-    land(world, input) {
+    /** A grab counts once it is held a quarter second. Three to carry. */
+    grabStep(dt, input) {
+      const t = this._grabTimers;
+      const on = { MUTE: input.grabShift, TAIL: input.grabQ, JAPAN: input.grabE };
+      for (const name of ['MUTE', 'TAIL', 'JAPAN']) {
+        if (!on[name]) { t[name] = 0; continue; }
+        t[name] += dt;
+        this.grabTotal += dt;
+        if (t[name] > this.grabHold) this.grabHold = t[name];
+        if (t[name] >= 0.25 && this.grabNames.indexOf(name) < 0 && this.grabNames.length < 3) {
+          this.grabNames.push(name);
+        }
+      }
+    }
+
+    /** returns a landing report; the judge turns it into a score */
+    land(world, input, context) {
       const f = this.field;
       const n = f.normalAt(this.pos.x, this.pos.z, this._n);
       this.lastGroundNormal.copy(n);
@@ -268,41 +411,41 @@
 
       // how level is the body relative to the slope it is meeting?
       const flipErr = Math.abs(angDelta(this.flip, Math.round(this.flip / TAU) * TAU));
-      const tiltErr = Math.abs(this.tilt);
-      const upright = clamp(1 - (flipErr / (62 * DEG)) - (tiltErr / (74 * DEG)), 0, 1);
+      const rollErr = Math.abs(angDelta(this.roll, Math.round(this.roll / TAU) * TAU));
+      const upright = clamp(1 - (flipErr / (62 * DEG)) - (rollErr / (74 * DEG)), 0, 1);
 
-      // is the body pointing along the direction of travel (or exactly backwards)?
+      // is the body pointing along the line of travel (or exactly backwards)?
       const vh = Math.hypot(this.vel.x, this.vel.z);
-      let align = 1, nowSwitch = false;
+      let landAngle = 0, align = 1, nowSwitch = false;
       if (vh > 1.2) {
         const travel = Math.atan2(this.vel.x, this.vel.z);
         const d = Math.abs(angDelta(this.heading, travel));
         const dSwitch = Math.abs(angDelta(this.heading + Math.PI, travel));
         nowSwitch = dSwitch < d;
-        const err = Math.min(d, dSwitch);
-        align = clamp(1 - err / (80 * DEG), 0, 1);
+        landAngle = Math.min(d, dSwitch);
+        align = clamp(1 - landAngle / (80 * DEG), 0, 1);
       }
 
       const report = {
-        spin: this.spin, flip: this.flip, maxTilt: this.maxTilt,
-        airTime: this.airTime, airHeight: this.airHeight,
+        spin: this.spin, flip: this.flip, roll: this.roll, axis: this.axis,
+        airTime: this.airTime, airHeight: this.airHeight, offFeature: this.offFeature,
         switchTakeoff: this.switchTakeoff, switchLanding: nowSwitch,
-        upright, align, impact,
+        grabs: this.grabNames.slice(), grabHold: this.grabHold, grabTotal: this.grabTotal,
+        chill: this.chilling, context: context || 'air',
+        upright, align, landAngle, impact,
         quality: Math.min(upright, align),
       };
 
       const survivable = upright > 0.26 && align > 0.2 && impact < 26;
       this.grounded = true;
-      this.spinRate = this.flipRate = 0;
-      this.flip = 0; this.tilt = 0; this.spin = 0;
       this.stance = nowSwitch ? -1 : 1;
       if (nowSwitch) this.heading = Math.atan2(this.vel.x, this.vel.z) + Math.PI;
+      this.clearAir();
 
       if (!survivable) {
         report.crashed = true;
         this.crash(world);
       } else {
-        // absorb the landing: scrub some speed, more for a sloppy one
         const keep = lerp(0.72, 0.985, report.quality);
         this.vel.multiplyScalar(keep);
         const into = this.vel.dot(n);
@@ -315,6 +458,7 @@
     crash(world) {
       this.crashed = true;
       this.crashTimer = 1.5;
+      this.pressing = false;
       this.vel.multiplyScalar(0.42);
       this.vel.y += 2.2;
       if (world && world.onCrash) world.onCrash(this);
@@ -322,27 +466,52 @@
 
     /* ---------------- rails ---------------- */
     enterRail(rail, world) {
+      const report = this.grounded ? null : this.railLanding('onto');
       this.onRail = rail;
       this.grounded = false;
+      this.pressing = false;
       const d = rail.dir;
       const along = this.vel.x * d.x + this.vel.z * d.z;
       this.railDir = along >= 0 ? 1 : -1;
       this.railSpeed = Math.abs(along);
       const rel = (this.pos.x - rail.a.x) * d.x + (this.pos.z - rail.a.z) * d.z;
       this.railT = clamp(rel, 0, rail.length);
-      this.railSpin = 0;
-      this.railStart = this.spin;
-      if (world && world.onRailOn) world.onRailOn(rail, this);
+      this.railTime = 0;
+      this.railQuarters = 0;
+      this.railSwivel = 0;
+      this.railHops = [];
+      this.clearAir();
+      if (world && world.onRailOn) world.onRailOn(rail, this, report);
+    }
+
+    /** the air that put the rider onto the bar is a trick of its own */
+    railLanding(context) {
+      return {
+        spin: this.spin, flip: this.flip, roll: this.roll, axis: this.axis,
+        airTime: this.airTime, airHeight: this.airHeight, offFeature: true,
+        switchTakeoff: this.switchTakeoff, switchLanding: false,
+        grabs: this.grabNames.slice(), grabHold: this.grabHold, grabTotal: this.grabTotal,
+        context, upright: 1, align: 1, landAngle: 0, impact: 0, quality: 1,
+      };
     }
 
     updateRail(dt, input, world) {
       const rail = this.onRail;
       const d = rail.dir;
+      this.railTime += dt;
       this.railSpeed = Math.max(2, this.railSpeed - 2.6 * dt);
       this.railT += this.railSpeed * this.railDir * dt;
-      // let the rider swivel on the rail
-      this.railSpin += input.turn * 5.2 * dt;
-      this.heading += input.turn * 5.2 * dt;
+
+      // swivel on the bar: every quarter turn is worth something
+      const sw = input.turn * 5.2 * dt;
+      this.railSwivel += sw;
+      this.heading += sw;
+      const q = Math.floor(Math.abs(this.railSwivel) / (Math.PI / 2));
+      if (q > this.railQuarters) {
+        const gained = q - this.railQuarters;
+        this.railQuarters = q;
+        if (world && world.onRailSwap) world.onRailSwap(gained, this);
+      }
 
       const t = clamp(this.railT, 0, rail.length);
       this.pos.x = rail.a.x + d.x * t;
@@ -351,18 +520,23 @@
       this.vel.set(d.x * this.railSpeed * this.railDir, 0, d.z * this.railSpeed * this.railDir);
       this.speed = this.railSpeed;
 
-      if (this.railT <= 0 || this.railT >= rail.length || input.jump) {
-        const spun = this.railSpin;
+      const ended = this.railT <= 0 || this.railT >= rail.length;
+      if (ended || input.jump) {
         this.onRail = null;
         this.grounded = false;
         this.airTime = 0;
         this.takeoffY = this.pos.y;
-        this.spin = 0; this.flip = 0; this.tilt = 0; this.maxTilt = 0;
-        this.vel.y = 2.6;
-        if (world && world.onRailOff) world.onRailOff(rail, spun, this);
+        this.offFeature = true;
+        this.switchTakeoff = this.stance < 0;
+        this.clearAir();
+        this.vel.y = input.jump ? 4.4 : 2.6;
+        if (world && world.onRailOff) {
+          world.onRailOff(rail, { seconds: this.railTime, quarters: this.railQuarters }, this);
+        }
       }
     }
   }
 
   C7.Skier = Skier;
+  C7.PHYS = { LIP, OVER_PER_TURN, PRESS_MAX, PRESS_MIN, PRESS_COOLDOWN };
 })(window.C7);

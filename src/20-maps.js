@@ -146,7 +146,7 @@
     moguls: 1.0,
     guides: { RIDGE, MID, LOW, BASE },
     trails: TRAILS, lifts: LIFTS, parks: PARKS, pois: POIS,
-    sky: 'bluebird',
+    sky: 'overcast',
   };
 
   /* ============================================================
@@ -166,7 +166,7 @@
 
   C7.maps.spine = {
     id: 'spine',
-    name: 'Inner Basin',
+    name: 'The Spine Wall',
     region: 'Backcountry',
     blurb: 'Untracked, ungroomed, unpatrolled. Natural hits and deep fall lines.',
     procedural: 'spine',
@@ -176,5 +176,98 @@
     sky: 'storm',
   };
 
-  C7.MAP_ORDER = ['snowbowl', 'park', 'spine'];
+  /* ============================================================
+     Arizona Snowbowl — the whole mountain
+
+     The resort map stops at the ski-area boundary. This one is the
+     entire San Francisco Peaks massif on USGS 3DEP data: Humphreys,
+     Agassiz, Fremont, Aubineau and Rees, the crater rim and the Inner
+     Basin inside it, and every aspect off that rim. Nothing is
+     groomed and nothing is roped. Start on the 12,633 ft summit of
+     Humphreys and pick a side.
+
+     Summit positions are the local maxima of the survey grid itself,
+     not pinned by hand.
+     ============================================================ */
+
+  /* Guide lines sit about 250 m off the crater rim, so a run traced from
+     one falls away down the aspect it belongs to. */
+  const WRIM = [          // west — down onto the resort and Hart Prairie
+    [35.3232, -111.6648], [35.3259, -111.6812], [35.3322, -111.6815],
+    [35.3400, -111.6824], [35.3464, -111.6812],
+  ];
+  const ERIM = [          // east — into the Inner Basin, the old crater
+    [35.3259, -111.6744], [35.3322, -111.6747], [35.3400, -111.6756],
+    [35.3464, -111.6744], [35.3524, -111.6640],
+  ];
+  const NRIM = [          // north — the three big canyons off Humphreys
+    [35.3508, -111.6786], [35.3532, -111.6712], [35.3556, -111.6628],
+    [35.3564, -111.6540],
+  ];
+  const SRIM = [          // south — Doyle, Weatherford, Schultz
+    [35.3208, -111.6772], [35.3214, -111.6690], [35.3236, -111.6592],
+  ];
+
+  const BIG = [
+    // ---- west face: the resort side and the prairie below it ----------
+    ['Humphreys West Face', WRIM, 0.98,  9800, X, 40, -0.02],
+    ['The Great Bowl',      WRIM, 0.86,  9700, X, 46,  0.00],
+    ['Core Ridge',          WRIM, 0.74, 10000, X, 30,  0.10],
+    ['Agassiz West Face',   WRIM, 0.52,  9600, X, 40, -0.02],
+    ['Upper Snowbowl',      WRIM, 0.40,  9400, K, 44,  0.00],
+    ['Hart Prairie',        WRIM, 0.22,  8800, B, 50,  0.04],
+    ['Fort Valley',         WRIM, 0.08,  8400, B, 54, -0.04],
+
+    // ---- the Inner Basin: inside the crater ---------------------------
+    ['Inner Basin',         ERIM, 0.48,  9400, X, 48,  0.00],
+    ['Agassiz East Face',   ERIM, 0.16, 10200, X, 34, -0.04],
+    ['Humphreys East Face', ERIM, 0.74, 10000, X, 34,  0.03],
+    ['Lockett Meadow',      ERIM, 0.34,  8800, K, 44,  0.06],
+    ['Jack Smith Spring',   ERIM, 0.62,  9000, K, 38, -0.03],
+    ['Flagstaff Spring',    ERIM, 0.90,  9200, K, 36,  0.05],
+
+    // ---- north: the canyons -------------------------------------------
+    ['Snowslide Canyon',    NRIM, 0.06,  8800, X, 34, -0.06],
+    ['Abineau Canyon',      NRIM, 0.34,  8700, X, 34,  0.00],
+    ['Bear Jaw Canyon',     NRIM, 0.62,  8600, K, 36,  0.05],
+    ['Aubineau Ridge',      NRIM, 0.88,  9000, K, 30,  0.08],
+
+    // ---- south: Doyle Saddle and the Weatherford side -----------------
+    ['Doyle Saddle',        SRIM, 0.10, 10400, X, 32,  0.04],
+    ['Weatherford Canyon',  SRIM, 0.44,  8800, K, 38,  0.00],
+    ['Schultz Creek',       SRIM, 0.78,  8300, B, 42,  0.04],
+    ['Freidlein Prairie',   SRIM, 0.96,  8800, B, 40, -0.05],
+  ];
+
+  C7.maps.massif = {
+    id: 'massif',
+    name: 'Snowbowl — Whole Mountain',
+    region: 'San Francisco Peaks, Arizona',
+    blurb: 'The entire massif on USGS data, not just the ski area. Drop in on the 12,633 ft summit of Humphreys and ride any aspect — the west face to the lodges, the crater to Lockett Meadow, the canyons off the north ridge.',
+    demKey: 'massif',
+    stats: { baseFt: 8220, summitFt: 12633, vertFt: 4400, acres: 13500, runs: 21, snowfallIn: 260 },
+    treelineFt: 11400,
+    // start on the summit, pointed down the west face toward the resort
+    spawn: { at: [35.3464, -111.6778], aim: -8 },
+    moguls: 1.85,
+    groom: 0.16,            // skier-packed at best; nothing here is pisted
+    guides: { WRIM, ERIM, NRIM, SRIM },
+    trails: BIG,
+    lifts: LIFTS,           // the resort lifts still run, so the west face laps
+    parks: [],
+    pois: [
+      { name: 'Humphreys Peak  12,633 ft', at: [35.3464, -111.6778], kind: 'summit' },
+      { name: 'Agassiz Peak  12,356 ft',   at: [35.3259, -111.6778], kind: 'summit' },
+      { name: 'Fremont Peak  11,969 ft',   at: [35.3232, -111.6607], kind: 'summit' },
+      { name: 'Aubineau Peak  11,838 ft',  at: [35.3551, -111.6597], kind: 'summit' },
+      { name: 'Rees Peak  11,474 ft',      at: [35.3560, -111.6517], kind: 'summit' },
+      { name: 'Doyle Peak  11,460 ft',     at: [35.3205, -111.6684], kind: 'summit' },
+      { name: 'Agassiz Lodge',             at: [35.3301, -111.7059], kind: 'lodge' },
+      { name: 'Hart Prairie Lodge',        at: [35.3299, -111.7113], kind: 'lodge' },
+      { name: 'Lockett Meadow',            at: [35.3590, -111.6220], kind: 'lodge' },
+    ],
+    sky: 'bluebird',
+  };
+
+  C7.MAP_ORDER = ['snowbowl', 'massif', 'park', 'spine'];
 })(window.C7);

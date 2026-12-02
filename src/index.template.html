@@ -1,30 +1,33 @@
 <title>Cork7 Snowbowl</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;600;700&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Knewave&family=Barlow+Condensed:ital,wght@0,600;0,700;1,800&family=DM+Sans:wght@400;500;700&display=swap">
 <style>
-/* Layout: full-bleed WebGL stage with fixed HUD corners; overlays are
-   centred sheets that sit above it. Single dark alpine theme by design. */
+/* Full-bleed WebGL stage with a floating HUD: no panels around the
+   readouts, just cream brush type over the snow, the way Cork7 does it. */
 :root{
   color-scheme: dark;
-  --ink:#eaf2fb;            /* snow-on-dark text            */
-  --ink-dim:#9fb2c9;        /* secondary text               */
-  --night:#0b1220;          /* deep alpine shadow           */
-  --night-2:#121c2e;        /* raised surface               */
-  --rule:#26344a;           /* hairlines                    */
-  --sky:#4ea3ef;            /* Snowbowl blue accent         */
-  --alpenglow:#ff9448;      /* warm low-sun accent          */
-  --green:#3fae5a;          /* easier                       */
-  --blue:#3f86d6;           /* more difficult               */
-  --black:#e9eef6;          /* most difficult (on dark)     */
-  --bad:#ef5a4c;
-  --display:"Barlow Condensed","Oswald","Arial Narrow",system-ui,sans-serif;
-  --body:"Inter",system-ui,-apple-system,"Segoe UI",sans-serif;
+  --cream:#f7f6ef;          /* every readout                */
+  --ink:#101418;            /* deep shadow / panel ink      */
+  --ink-deep:#050505;
+  --blue:#6ec6ea;           /* the accent                   */
+  --gold:#f3c24d;           /* points                       */
+  --red:#ff5a5f;            /* a crash                      */
+  --mute:#9aa6ab;           /* quiet label                  */
+  --glass:rgba(10,18,24,.92);
+  --line:rgba(255,255,255,.11);
+  --navy:#172f73;
+  --green:#2f9e5b;
+  --pisteblue:#2560d8;
+  --display:"Knewave","Luckiest Guy",Impact,"Arial Black",sans-serif;
+  --num:"Barlow Condensed","DM Sans",sans-serif;
+  --body:"DM Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
+  --shadow:0 3px 14px rgba(8,16,24,.55),0 1px 2px rgba(8,16,24,.45);
 }
 [hidden]{display:none!important}
 html,body{height:100%}
 body{
-  margin:0;background:var(--night);color:var(--ink);
+  margin:0;background:#cdd7de;color:var(--cream);
   font-family:var(--body);overflow:hidden;
   -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;
 }
@@ -32,165 +35,210 @@ body{
 
 /* ---------- shared bits ---------- */
 .eyebrow{
-  font-family:var(--display);text-transform:uppercase;letter-spacing:.14em;
-  font-weight:600;color:var(--ink-dim);font-size:.72rem;
+  font:italic 800 .7rem/1 var(--num);text-transform:uppercase;letter-spacing:.13em;
+  color:var(--mute);
 }
 .num{font-variant-numeric:tabular-nums}
 button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .btn{
-  font-family:var(--display);text-transform:uppercase;letter-spacing:.09em;font-weight:600;
-  font-size:1.02rem;padding:.62rem 1.3rem;border-radius:2px;
-  background:var(--sky);color:#06101d;transition:filter .15s,transform .15s;
+  font-family:var(--display);font-size:1.05rem;letter-spacing:.01em;
+  padding:.6rem 1.35rem;border-radius:999px;
+  background:var(--cream);color:var(--ink);transition:filter .15s,transform .15s;
 }
-.btn:hover{filter:brightness(1.12)}
+.btn:hover{filter:brightness(.93)}
 .btn:active{transform:translateY(1px)}
-.btn.ghost{background:transparent;border:1px solid var(--rule);color:var(--ink)}
-.btn.ghost:hover{border-color:var(--sky);color:var(--sky);filter:none}
-:focus-visible{outline:2px solid var(--alpenglow);outline-offset:2px}
+.btn.ghost{background:transparent;border:1px solid var(--line);color:var(--cream)}
+.btn.ghost:hover{border-color:var(--cream);filter:none}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
 
 /* difficulty glyphs, drawn the way the trail signs are */
 .d{display:inline-block;width:.72em;height:.72em;flex:none}
 .d.green{background:var(--green);border-radius:50%}
-.d.blue{background:var(--blue)}
-.d.black{background:var(--black);transform:rotate(45deg)}
-.d.dblack{background:var(--black);transform:rotate(45deg);
-  box-shadow:.95em 0 0 var(--black)}
+.d.blue{background:var(--pisteblue)}
+.d.black{background:#f2f2ee;transform:rotate(45deg)}
+.d.dblack{background:#f2f2ee;transform:rotate(45deg);box-shadow:.95em 0 0 #f2f2ee}
 
 /* ---------- HUD ---------- */
-#hud{position:fixed;inset:0;pointer-events:none;z-index:5}
-/* snow is blinding; a soft scrim keeps the readouts legible without a panel */
-#hud::before{content:"";position:absolute;inset:0 0 auto;height:28%;
-  background:linear-gradient(180deg,rgba(6,11,20,.55),rgba(6,11,20,0));pointer-events:none}
-#hud::after{content:"";position:absolute;inset:auto 0 0;height:22%;
-  background:linear-gradient(0deg,rgba(6,11,20,.45),rgba(6,11,20,0));pointer-events:none}
-#hud .corner,#hud .centre,#hud-liftHint{position:absolute;z-index:1}
-#hud .corner{display:flex;flex-direction:column;gap:.1rem}
-#hud .tl{top:0;left:0;padding:calc(.9rem + env(safe-area-inset-top,0px)) 1rem 0 calc(1rem + env(safe-area-inset-left,0px))}
-#hud .tr{top:0;right:0;align-items:flex-end;padding:calc(.9rem + env(safe-area-inset-top,0px)) calc(1rem + env(safe-area-inset-right,0px)) 0 1rem}
-#hud .bl{bottom:0;left:0;padding:0 1rem calc(1rem + env(safe-area-inset-bottom,0px)) calc(1rem + env(safe-area-inset-left,0px))}
-.readout{display:flex;align-items:baseline;gap:.34rem;text-shadow:0 2px 14px rgba(4,10,20,.85)}
-.readout b{font-family:var(--display);font-size:2.5rem;line-height:.95;font-weight:700}
-.readout span{font-family:var(--display);text-transform:uppercase;letter-spacing:.12em;font-size:.72rem;color:#c3d3e8;text-shadow:0 1px 8px rgba(4,10,20,.9)}
-#hud-score{font-family:var(--display);font-size:2.2rem;line-height:1;font-weight:700;color:var(--alpenglow);text-shadow:0 2px 14px rgba(4,10,20,.9)}
+#hud{position:fixed;inset:0;pointer-events:none;z-index:5;color:var(--cream)}
+#hud .corner{position:absolute;display:flex;flex-direction:column;z-index:1}
+#hud .tl{top:0;left:0;padding:calc(1.1rem + env(safe-area-inset-top,0px)) 1rem 0 calc(1.5rem + env(safe-area-inset-left,0px))}
+#hud .tr{top:0;right:0;align-items:flex-end;padding:calc(1rem + env(safe-area-inset-top,0px)) calc(1.3rem + env(safe-area-inset-right,0px)) 0 1rem}
+#hud .bl{bottom:0;left:0;padding:0 1rem calc(1.1rem + env(safe-area-inset-bottom,0px)) calc(1.5rem + env(safe-area-inset-left,0px))}
+#hud .br{bottom:0;right:0;align-items:flex-end;padding:0 calc(1.5rem + env(safe-area-inset-right,0px)) calc(1.1rem + env(safe-area-inset-bottom,0px)) 1rem}
 
+/* the run you are on, top left, big */
 #hud-trail{
-  display:inline-flex;align-items:center;gap:.5rem;align-self:flex-start;
-  background:rgba(8,14,26,.72);backdrop-filter:blur(6px);
-  padding:.34rem .7rem;border-left:3px solid var(--sky);
-  font-family:var(--display);text-transform:uppercase;letter-spacing:.1em;font-size:.95rem;
+  font-family:var(--display);font-size:clamp(1.3rem,2.6vw,1.95rem);
+  letter-spacing:.012em;text-shadow:var(--shadow);line-height:1;
 }
-#hud-trail[data-diff=green]{border-color:var(--green)}
-#hud-trail[data-diff=blue]{border-color:var(--blue)}
-#hud-trail[data-diff=black],#hud-trail[data-diff=dblack]{border-color:#dfe7f2}
+#hud-trail::after{content:"";display:block;height:3px;width:0;background:currentColor;opacity:.75;margin-top:.3rem}
+#hud-trail[data-diff=green]{color:#c8f3d6}
+#hud-trail[data-diff=blue]{color:#cfe6ff}
+#hud-trail[data-diff=black],#hud-trail[data-diff=dblack]{color:var(--cream)}
 
-/* centre column: live rotation, trick call, combo */
-#hud .centre{
-  left:50%;transform:translateX(-50%);
-  bottom:calc(16% + env(safe-area-inset-bottom,0px));
-  display:flex;flex-direction:column;align-items:center;gap:.5rem;width:min(92vw,620px);
+/* menu pill, top right */
+#hud-menu{
+  pointer-events:auto;display:inline-flex;align-items:center;gap:.55rem;
+  background:var(--glass);border-radius:999px;padding:.52rem .72rem .52rem 1rem;
+  font:italic 800 .82rem/1 var(--num);text-transform:uppercase;letter-spacing:.1em;
 }
+#hud-menu .bars{display:inline-block;width:13px;height:9px;
+  border-top:2px solid currentColor;border-bottom:2px solid currentColor;
+  position:relative}
+#hud-menu .bars::after{content:"";position:absolute;left:0;right:0;top:3px;border-top:2px solid currentColor}
+#hud-menu kbd{
+  font:italic 800 .66rem/1 var(--num);letter-spacing:.08em;
+  background:rgba(255,255,255,.9);color:var(--ink);
+  border-radius:5px;padding:.22rem .36rem;
+}
+
+/* score, under the menu pill */
+.stat{display:flex;flex-direction:column;align-items:flex-end;line-height:1}
+.stat .lab{font:italic 800 .66rem/1 var(--num);text-transform:uppercase;letter-spacing:.17em;
+  text-shadow:var(--shadow);opacity:.95}
+.stat .big{font-family:var(--display);line-height:.88;text-shadow:var(--shadow)}
+#hud-score{font-size:clamp(1.9rem,4.4vw,3.1rem)}
+#hud-speed{font-size:clamp(2.6rem,7.2vw,4.9rem)}
+.unit{font:italic 800 .72rem/1 var(--num);letter-spacing:.1em;text-shadow:var(--shadow);
+  margin-left:.22rem;margin-bottom:.42rem}
+.speedline{display:flex;align-items:flex-end}
+#hud-speedtrack{width:min(26vw,150px);height:3px;background:rgba(255,255,255,.3);margin-top:.5rem}
+#hud-speedbar{height:100%;width:0;background:var(--cream)}
+#hud-timer{font:italic 800 1.05rem/1 var(--num);letter-spacing:.06em;margin-top:.5rem;text-shadow:var(--shadow)}
+
+/* altitude, bottom left */
+#hud-altline{display:flex;align-items:flex-end;font-family:var(--display);
+  font-size:clamp(1.35rem,3vw,2rem);line-height:.9;text-shadow:var(--shadow)}
+#hud-leftline{font:italic 800 .72rem/1 var(--num);letter-spacing:.11em;
+  text-transform:uppercase;margin-top:.42rem;opacity:.92;text-shadow:var(--shadow)}
+
+/* the trick call: big, cream, left of centre, exactly where Cork7 puts it */
+#hud-call{
+  position:absolute;left:calc(1.5rem + env(safe-area-inset-left,0px));
+  top:36%;width:min(58vw,640px);display:flex;flex-direction:column;gap:.25rem;z-index:1;
+}
+#hud-trick{display:flex;flex-direction:column;align-items:flex-start;gap:.1rem}
+#hud-trick .tk-name{
+  font-family:var(--display);font-size:clamp(1.9rem,5.4vw,3.5rem);line-height:.96;
+  text-shadow:var(--shadow);text-wrap:balance;
+}
+#hud-trick .tk-pts{font-family:var(--display);font-size:clamp(1.3rem,3.2vw,2.2rem);
+  line-height:1;color:var(--gold);text-shadow:var(--shadow)}
+#hud-trick[data-tone=repeat] .tk-pts{color:var(--gold);opacity:.8}
+#hud-trick[data-tone=repeat] .tk-name{color:#ffe9a6}
+#hud-trick[data-tone=bad] .tk-name{color:var(--red)}
+#hud-trick[data-tone=good] .tk-pts{color:#b6f3c6}
+#hud-tricksub{font:italic 800 .78rem/1.3 var(--num);letter-spacing:.12em;
+  text-transform:uppercase;color:#ffe9a6;text-shadow:var(--shadow)}
 #hud-live{
-  font-family:var(--display);font-size:2.6rem;font-weight:700;letter-spacing:.06em;
-  color:#fff;text-shadow:0 3px 22px rgba(4,10,20,.95);opacity:.92;
+  font-family:var(--display);font-size:clamp(1.1rem,2.6vw,1.8rem);line-height:1;
+  opacity:.85;text-shadow:var(--shadow);
 }
-#hud-trick{display:flex;align-items:baseline;gap:.8rem;justify-content:center;flex-wrap:wrap}
-#hud-trick .tk-name{font-family:var(--display);font-size:2.1rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em}
-#hud-trick .tk-pts{font-family:var(--display);font-size:1.5rem;font-weight:700;color:var(--alpenglow)}
-#hud-trick[data-quality=perfect] .tk-name{color:#8ef0b0}
-#hud-trick[data-quality=sketchy] .tk-name{color:#ffc98a}
-#hud-combo{display:flex;flex-wrap:wrap;gap:.3rem;justify-content:center;font-size:.8rem;color:var(--ink-dim)}
-#hud-combo i{color:var(--sky);font-style:normal}
-#hud-toast{
-  font-family:var(--display);text-transform:uppercase;letter-spacing:.1em;
-  font-size:1.05rem;background:rgba(8,14,26,.8);padding:.4rem .9rem;border-radius:2px;
-}
-.pop{animation:pop .34s cubic-bezier(.2,1.5,.4,1)}
-@keyframes pop{from{transform:scale(.82);opacity:0}to{transform:scale(1);opacity:1}}
-@media (prefers-reduced-motion:reduce){.pop{animation:none}}
+#hud-chain{display:flex;flex-wrap:wrap;gap:.26rem;align-items:center;
+  font:italic 800 .72rem/1.4 var(--num);letter-spacing:.1em;text-transform:uppercase;
+  text-shadow:var(--shadow);opacity:.95}
+#hud-chain i{font-style:normal;opacity:.5}
+#hud-chain b{color:var(--blue)}
 
-#hud-charge{width:min(48vw,230px);height:5px;background:rgba(255,255,255,.17);overflow:hidden}
-#hud-chargeFill{height:100%;width:0;background:linear-gradient(90deg,var(--sky),var(--alpenglow))}
+/* centre column: toast, charge, press and chill flags */
+#hud .centre{
+  position:absolute;left:50%;transform:translateX(-50%);z-index:1;
+  bottom:calc(11% + env(safe-area-inset-bottom,0px));
+  display:flex;flex-direction:column;align-items:center;gap:.55rem;width:min(92vw,620px);
+}
+#hud-toast{
+  font:italic 800 .92rem/1 var(--num);text-transform:uppercase;letter-spacing:.11em;
+  background:var(--glass);padding:.46rem 1rem;border-radius:999px;
+}
+.flag{font:italic 800 .78rem/1 var(--num);text-transform:uppercase;letter-spacing:.16em;
+  background:var(--glass);padding:.36rem .8rem;border-radius:999px;color:var(--blue)}
+.pop{animation:pop .3s cubic-bezier(.2,1.5,.4,1)}
+@keyframes pop{from{transform:scale(.86);opacity:0}to{transform:scale(1);opacity:1}}
+@media (prefers-reduced-motion:reduce){.pop{animation:none}}
+#hud-charge{width:min(48vw,230px);height:4px;background:rgba(255,255,255,.26);border-radius:2px;overflow:hidden}
+#hud-chargeFill{height:100%;width:0;background:var(--cream)}
 #hud-liftHint{
-  left:50%;transform:translateX(-50%);
-  bottom:calc(7% + env(safe-area-inset-bottom,0px));
-  font-family:var(--display);text-transform:uppercase;letter-spacing:.1em;font-size:.86rem;
-  color:var(--ink-dim);background:rgba(8,14,26,.76);padding:.35rem .8rem;
+  position:absolute;left:50%;transform:translateX(-50%);z-index:1;
+  bottom:calc(5% + env(safe-area-inset-bottom,0px));
+  font:italic 800 .78rem/1 var(--num);text-transform:uppercase;letter-spacing:.11em;
+  background:var(--glass);padding:.36rem .85rem;border-radius:999px;
 }
 
 /* ---------- overlays ---------- */
 .sheet{
   position:fixed;inset:0;z-index:20;display:grid;place-items:center;
-  background:radial-gradient(120% 90% at 50% 0%,rgba(18,30,52,.93),rgba(7,11,20,.97));
+  background:
+    radial-gradient(130% 100% at 78% 8%,rgba(141,158,217,.42),rgba(9,14,22,0) 58%),
+    linear-gradient(180deg,#121a2a 0%,#070b12 100%);
+  color:var(--cream);
   padding:clamp(.75rem,3vw,2rem);
   padding-left:max(16px,env(safe-area-inset-left,0px));
   padding-right:max(16px,env(safe-area-inset-right,0px));
   overflow-y:auto;overscroll-behavior:contain;
 }
-.sheet-inner{width:min(100%,920px);display:flex;flex-direction:column;gap:1.4rem}
+.sheet-inner{width:min(100%,960px);display:flex;flex-direction:column;gap:1.4rem}
 h1{
-  font-family:var(--display);font-weight:700;letter-spacing:.015em;line-height:.9;
-  font-size:clamp(2.9rem,10vw,5.4rem);margin:0;text-wrap:balance;text-transform:uppercase;
+  font-family:var(--display);line-height:.92;letter-spacing:.01em;
+  font-size:clamp(2.7rem,9.5vw,5rem);margin:0;text-wrap:balance;
 }
-h1 em{font-style:normal;color:var(--sky)}
-h2{font-family:var(--display);text-transform:uppercase;letter-spacing:.1em;font-size:1.05rem;margin:0;color:var(--ink-dim);font-weight:600}
-.lede{margin:0;max-width:62ch;color:var(--ink-dim);line-height:1.6;font-size:.98rem}
+h1 em{font-style:normal;color:var(--blue)}
+h2{font:italic 800 .82rem/1 var(--num);text-transform:uppercase;letter-spacing:.15em;
+  margin:0;color:var(--mute)}
+.lede{margin:0;max-width:62ch;color:#c6d0d6;line-height:1.65;font-size:.95rem}
 
-.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:.85rem}
+.maps{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:.85rem}
 .mapcard{
-  text-align:left;border:1px solid var(--rule);background:var(--night-2);
-  padding:1rem;display:flex;flex-direction:column;gap:.45rem;min-width:0;
-  transition:border-color .16s,background .16s;
+  text-align:left;border:1px solid var(--line);background:rgba(255,255,255,.045);
+  border-radius:14px;padding:1rem 1.05rem;display:flex;flex-direction:column;gap:.45rem;min-width:0;
+  transition:border-color .16s,background .16s,transform .16s;
 }
-.mapcard:hover,.mapcard:focus-visible{border-color:var(--sky);background:#16233a}
-.mapcard[data-real=true]{border-left:3px solid var(--alpenglow)}
-.mapcard h3{font-family:var(--display);text-transform:uppercase;font-size:1.45rem;margin:0;letter-spacing:.02em;line-height:1}
-.mapcard p{margin:0;font-size:.84rem;color:var(--ink-dim);line-height:1.5}
-.mapcard .tag{font-size:.68rem;letter-spacing:.14em;text-transform:uppercase;color:var(--alpenglow);font-family:var(--display)}
-.mapcard dl{display:flex;gap:1rem;margin:.2rem 0 0;flex-wrap:wrap}
-.mapcard dt{font-size:.62rem;letter-spacing:.12em;text-transform:uppercase;color:var(--ink-dim);font-family:var(--display)}
-.mapcard dd{margin:0;font-family:var(--display);font-size:1.15rem;font-weight:600}
+.mapcard:hover,.mapcard:focus-visible{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.085);transform:translateY(-2px)}
+.mapcard[data-real=true]{box-shadow:inset 3px 0 0 var(--blue)}
+.mapcard h3{font-family:var(--display);font-size:1.5rem;margin:0;line-height:1}
+.mapcard p{margin:0;font-size:.83rem;color:#b8c3ca;line-height:1.55}
+.mapcard .tag{font:italic 800 .64rem/1 var(--num);letter-spacing:.16em;text-transform:uppercase;color:var(--blue)}
+.mapcard dl{display:flex;gap:1rem;margin:.25rem 0 0;flex-wrap:wrap}
+.mapcard dt{font:italic 800 .6rem/1 var(--num);letter-spacing:.13em;text-transform:uppercase;color:var(--mute)}
+.mapcard dd{margin:.15rem 0 0;font-family:var(--display);font-size:1.1rem;line-height:1}
 
-.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:.5rem 1.4rem;font-size:.86rem}
-.keys div{display:flex;gap:.6rem;align-items:center;min-width:0}
+.keys{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:.55rem 1.4rem;font-size:.85rem}
+.keys div{display:flex;gap:.55rem;align-items:center;min-width:0}
 kbd{
-  font-family:var(--display);font-size:.82rem;letter-spacing:.06em;
-  background:#1d2a40;border:1px solid var(--rule);border-bottom-width:2px;
-  padding:.1rem .42rem;border-radius:3px;white-space:nowrap;
+  font:italic 800 .74rem/1 var(--num);letter-spacing:.07em;
+  background:rgba(255,255,255,.92);color:var(--ink);
+  padding:.2rem .44rem;border-radius:5px;white-space:nowrap;
 }
-.keys span{color:var(--ink-dim);min-width:0}
+.keys span{color:#b8c3ca;min-width:0}
 
 /* trail map sheet */
 .tm-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:1.3rem}
 .tm-stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:.7rem;
-  border-top:1px solid var(--rule);border-bottom:1px solid var(--rule);padding:.8rem 0}
+  border-top:1px solid var(--line);border-bottom:1px solid var(--line);padding:.85rem 0;margin:0}
 .tm-stats div{min-width:0}
-.tm-stats dt{font-size:.62rem;letter-spacing:.13em;text-transform:uppercase;color:var(--ink-dim);font-family:var(--display)}
-.tm-stats dd{margin:.1rem 0 0;font-family:var(--display);font-size:1.5rem;font-weight:700;line-height:1}
-ul.runs{list-style:none;margin:.4rem 0 0;padding:0;columns:2;column-gap:1.2rem;font-size:.84rem}
+.tm-stats dt{font:italic 800 .6rem/1 var(--num);letter-spacing:.14em;text-transform:uppercase;color:var(--mute)}
+.tm-stats dd{margin:.22rem 0 0;font-family:var(--display);font-size:1.45rem;line-height:1}
+ul.runs{list-style:none;margin:.4rem 0 0;padding:0;columns:2;column-gap:1.2rem;font-size:.83rem}
 ul.runs li{display:flex;align-items:center;gap:.5rem;padding:.14rem 0;break-inside:avoid}
-ul.lifts{list-style:none;margin:.4rem 0 0;padding:0;font-size:.84rem}
-ul.lifts li{display:flex;justify-content:space-between;gap:.8rem;padding:.26rem 0;border-bottom:1px solid var(--rule);min-width:0}
-ul.lifts b{font-weight:600}
-ul.lifts span{color:var(--ink-dim);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:.78rem}
-.src{font-size:.72rem;color:var(--ink-dim);line-height:1.6;border-top:1px solid var(--rule);padding-top:.8rem}
+ul.lifts{list-style:none;margin:.4rem 0 0;padding:0;font-size:.83rem}
+ul.lifts li{display:flex;justify-content:space-between;gap:.8rem;padding:.28rem 0;border-bottom:1px solid var(--line);min-width:0}
+ul.lifts b{font-weight:700}
+ul.lifts span{color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap;font-size:.77rem}
+.src{font-size:.72rem;color:var(--mute);line-height:1.65;border-top:1px solid var(--line);padding-top:.8rem}
 .row{display:flex;gap:.6rem;flex-wrap:wrap;align-items:center}
 
 /* touch controls */
 #touch{position:fixed;inset:0;z-index:6;display:none;pointer-events:none}
 #touch button{
-  position:absolute;pointer-events:auto;border:1px solid rgba(255,255,255,.22);
-  background:rgba(10,18,32,.5);border-radius:50%;width:62px;height:62px;
-  font-family:var(--display);font-size:.78rem;text-transform:uppercase;letter-spacing:.06em;
+  position:absolute;pointer-events:auto;border:1px solid rgba(255,255,255,.3);
+  background:rgba(10,18,24,.55);border-radius:50%;width:60px;height:60px;color:var(--cream);
+  font:italic 800 .72rem/1 var(--num);text-transform:uppercase;letter-spacing:.06em;
   bottom:calc(18px + env(safe-area-inset-bottom,0px));backdrop-filter:blur(4px);
 }
-#touch .wide{border-radius:32px;width:96px}
+#touch .wide{border-radius:30px;width:92px}
 body.touch #touch{display:block}
 @media (max-width:620px){
-  .readout b{font-size:1.9rem}
-  #hud-score{font-size:1.65rem}
-  #hud-live{font-size:1.9rem}
-  #hud-trick .tk-name{font-size:1.45rem}
   ul.runs{columns:1}
+  #hud-call{top:30%;width:min(78vw,480px)}
 }
 </style>
 
@@ -198,34 +246,58 @@ body.touch #touch{display:block}
 
 <div id="hud" hidden>
   <div class="corner tl">
-    <div class="readout"><b id="hud-speed" class="num">0</b><span>mph</span></div>
-    <div class="readout"><b id="hud-alt" class="num" style="font-size:1.15rem">0</b><span>ft</span></div>
-  </div>
-  <div class="corner tr">
-    <span class="eyebrow">Score</span>
-    <div id="hud-score" class="num">0</div>
-  </div>
-  <div class="corner bl">
     <div id="hud-trail" hidden></div>
   </div>
-  <div class="centre">
+
+  <div class="corner tr">
+    <button id="hud-menu" type="button"><i class="bars"></i>Menu<kbd>esc</kbd></button>
+    <div class="stat" style="margin-top:1.1rem">
+      <span class="lab">Score</span>
+      <span class="big num" id="hud-score">0</span>
+    </div>
+  </div>
+
+  <div class="corner bl">
+    <div id="hud-altline"><span class="num" id="hud-alt">0</span><span class="unit">m</span></div>
+    <div id="hud-leftline"><span class="num" id="hud-left">0</span> km left</div>
+  </div>
+
+  <div class="corner br">
+    <span class="lab" style="font:italic 800 .66rem/1 var(--num);text-transform:uppercase;letter-spacing:.17em;text-shadow:var(--shadow)">Speed</span>
+    <div class="speedline">
+      <span class="big num" id="hud-speed">0</span><span class="unit">km/h</span>
+    </div>
+    <div id="hud-speedtrack"><div id="hud-speedbar"></div></div>
+    <div class="num" id="hud-timer">00:00</div>
+  </div>
+
+  <div id="hud-call">
     <div id="hud-live" hidden></div>
     <div id="hud-trick" hidden></div>
-    <div id="hud-combo" hidden></div>
+    <div id="hud-tricksub" hidden></div>
+    <div id="hud-chain" hidden></div>
+  </div>
+
+  <div class="centre">
+    <div id="hud-butter" class="flag" hidden>Press</div>
+    <div id="hud-chill" class="flag" hidden>Chill</div>
     <div id="hud-toast" hidden></div>
     <div id="hud-charge" hidden><div id="hud-chargeFill"></div></div>
   </div>
-  <div id="hud-liftHint" hidden>Press F for the lift &middot; R to reset</div>
+  <div id="hud-liftHint" hidden>F for the lift &middot; R to restart</div>
 </div>
 
 <div id="touch">
   <button data-t="turn" data-v="-1" style="left:16px">&#9664;</button>
-  <button data-t="turn" data-v="1" style="left:92px">&#9654;</button>
-  <button data-t="flip" data-v="-1" style="left:54px;bottom:calc(92px + env(safe-area-inset-bottom,0px))">Tuck</button>
-  <button data-t="flip" data-v="1" style="left:54px;bottom:calc(-46px + env(safe-area-inset-bottom,0px));display:none">S</button>
-  <button data-t="grabQ" class="wide" style="right:96px">Grab</button>
-  <button data-t="jump" class="wide" style="right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px))">Jump</button>
-  <button data-t="grabE" style="right:16px">Tail</button>
+  <button data-t="turn" data-v="1" style="left:88px">&#9654;</button>
+  <button data-t="flip" data-v="-1" style="left:52px;bottom:calc(90px + env(safe-area-inset-bottom,0px))">Front</button>
+  <button data-t="flip" data-v="1" style="left:52px;bottom:calc(160px + env(safe-area-inset-bottom,0px))">Back</button>
+  <button data-t="butter" style="left:124px;bottom:calc(90px + env(safe-area-inset-bottom,0px))">Butter</button>
+  <button data-t="grabShift" class="wide" style="right:96px">Mute</button>
+  <button data-t="jump" class="wide" style="right:16px;bottom:calc(84px + env(safe-area-inset-bottom,0px))">Pop</button>
+  <button data-t="grabQ" style="right:16px">Tail</button>
+  <button data-t="roll" data-v="-1" style="right:112px;bottom:calc(152px + env(safe-area-inset-bottom,0px))">Roll&#8592;</button>
+  <button data-t="roll" data-v="1" style="right:40px;bottom:calc(152px + env(safe-area-inset-bottom,0px))">Roll&#8594;</button>
 </div>
 
 <!-- ===================== start / map select ===================== -->
@@ -237,8 +309,9 @@ body.touch #touch{display:block}
     </div>
     <p class="lede">
       Arizona Snowbowl, rebuilt from USGS survey data &mdash; the real west face of
-      Agassiz Peak, its named runs and all nine lifts. Point it downhill, charge
-      the lip, and spin something worth landing.
+      Agassiz Peak, its named runs and all nine lifts, plus the whole San Francisco
+      Peaks massif to ride top to bottom. Point it downhill, charge the lip, and
+      spin something worth landing.
     </p>
     <div>
       <h2>Choose your mountain</h2>
@@ -246,18 +319,26 @@ body.touch #touch{display:block}
     </div>
     <div>
       <h2>Controls</h2>
-      <div class="keys" style="margin-top:.6rem">
-        <div><kbd>A</kbd><kbd>D</kbd><span>Turn &middot; spin in the air</span></div>
-        <div><kbd>W</kbd><kbd>S</kbd><span>Tuck / brake &middot; flip in the air</span></div>
-        <div><kbd>Space</kbd><span>Hold to charge, release to pop</span></div>
-        <div><kbd>Q</kbd><kbd>E</kbd><span>Grab (steer for variants)</span></div>
-        <div><kbd>F</kbd><span>Ride the lift &middot; hold to skip</span></div>
-        <div><kbd>R</kbd><span>Reset to the top</span></div>
+      <div class="keys" style="margin-top:.65rem">
+        <div><kbd>A</kbd><kbd>D</kbd><span>Carve &middot; spin left / right</span></div>
+        <div><kbd>W</kbd><span>Pole &middot; tuck &middot; frontflip</span></div>
+        <div><kbd>S</kbd><span>Brake &middot; backflip</span></div>
+        <div><kbd>J</kbd><kbd>L</kbd><span>Air roll &mdash; sideflip</span></div>
+        <div><kbd>K</kbd><span>Nose butter (<kbd>K</kbd>+<kbd>S</kbd> tail)</span></div>
+        <div><kbd>Space</kbd><span>Load, release to pop</span></div>
+        <div><kbd>Shift</kbd><span>Mute grab</span></div>
+        <div><kbd>Q</kbd><span>Tail grab</span></div>
+        <div><kbd>E</kbd><span>Japan grab</span></div>
+        <div><kbd>&darr;</kbd><span>Chill &mdash; the air at half speed</span></div>
+        <div><kbd>F</kbd><span>Lift &middot; hold to skip</span></div>
+        <div><kbd>R</kbd><span>Restart</span></div>
         <div><kbd>M</kbd><span>Trail map</span></div>
-        <div><kbd>Esc</kbd><span>Pause</span></div>
+        <div><kbd>Esc</kbd><span>Menu</span></div>
       </div>
-      <p class="lede" style="margin-top:.7rem;font-size:.86rem">
-        Spin and flip together to go off-axis &mdash; that's your cork. A gamepad works too.
+      <p class="lede" style="margin-top:.8rem;font-size:.85rem">
+        Set the axis at the lip: a spin with <kbd>S</kbd> is a <b>cork</b>, with
+        <kbd>W</kbd> a <b>bio</b>, with <kbd>J</kbd>/<kbd>L</kbd> a <b>flatspin</b>.
+        A spin added after the lip only tilts the flip. A gamepad works too.
       </p>
     </div>
   </div>
@@ -286,7 +367,7 @@ body.touch #touch{display:block}
 
 <!-- ===================== pause ===================== -->
 <div class="sheet" id="pause" hidden>
-  <div class="sheet-inner" style="max-width:520px">
+  <div class="sheet-inner" style="max-width:540px">
     <h1 style="font-size:clamp(2.2rem,8vw,3.6rem)">Paused</h1>
     <dl class="tm-stats" id="pause-stats"></dl>
     <div class="row">

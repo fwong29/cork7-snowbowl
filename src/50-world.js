@@ -38,6 +38,8 @@
     field.heightAt = function (x, z) {
       return baseHeightAt(x, z) + field.featureHeight(x, z);
     };
+    // standing on a built feature? the judge pays amplitude on those airs
+    field.onFeature = function (x, z) { return field.featureHeight(x, z) > 0.3; };
   }
 
   /* ---------- guide-line helpers ---------- */
@@ -166,7 +168,9 @@
         });
         if (pts.length < 3) return;
         out.trails.push({ id: idx, name, diff, pts, halfW });
-        field.stampTrail(pts, halfW, idx, diff === 'green' ? 1 : diff === 'blue' ? 0.95 : 0.78);
+        const groom = (diff === 'green' ? 1 : diff === 'blue' ? 0.95 : 0.78) *
+          (mapDef.groom != null ? mapDef.groom : 1);
+        field.stampTrail(pts, halfW, idx, groom);
       });
     }
 

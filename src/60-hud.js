@@ -1,73 +1,147 @@
 /* ============================================================
    Cork7 AZ — input and heads-up display
+
+   Controls follow Cork7's own scheme, on the key set asked for:
+   Q W E A S D J K L + SHIFT.
+
+     A / D     carve · spin left / right      (hold at the lip)
+                 with S  -> cork      (axis thrown backward)
+                 with W  -> bio       (axis thrown forward)
+                 with J/L-> flatspin  (flat over a shoulder)
+     W         pole / tuck · frontflip        (also UP)
+     S         brake · backflip
+     J / L     air roll left / right          (also LEFT / RIGHT)
+                 alone -> sideflip, with a spin -> flatspin
+     K         nose butter      (K + S = tail butter)
+     SPACE     load / pop       (a charged pop spins and flips faster)
+     SHIFT     mute grab
+     Q         tail grab
+     E         japan grab
+     DOWN      chill — the whole air at half speed
+     F         skip the lift      R  restart      ESC / P  menu
    ============================================================ */
 (function (C7) {
   const U = C7.util;
-  const { clamp, lerp } = U;
+  const { clamp } = U;
+
+  const BINDINGS = [
+    ['A D', 'carve · spin'],
+    ['W', 'pole · frontflip'],
+    ['S', 'brake · backflip'],
+    ['J L', 'air roll'],
+    ['K', 'nose butter'],
+    ['SPACE', 'load · pop'],
+    ['SHIFT', 'mute'],
+    ['Q', 'tail'],
+    ['E', 'japan'],
+    ['DOWN', 'chill'],
+  ];
 
   /* ---------------- input ---------------- */
   class Input {
     constructor(el) {
       this.keys = new Set();
-      this.turn = 0; this.flip = 0; this.tuck = 0; this.brake = 0;
-      this.jump = false; this.grabQ = false; this.grabE = false;
       this.pressed = new Set();
-      this.touch = { turn: 0, flip: 0, jump: false, grabQ: false, grabE: false };
+      this.released = new Set();
+
+      this.turn = 0;      // A / D
+      this.flip = 0;      // W (-1) / S (+1)
+      this.roll = 0;      // J (-1) / L (+1)
+      this.tuck = 0;
+      this.brake = 0;
+      this.jump = false;  // SPACE
+      this.butter = false;// K
+      this.chill = false; // DOWN
+      this.grabShift = false;
+      this.grabQ = false;
+      this.grabE = false;
+
+      this.touch = {
+        turn: 0, flip: 0, roll: 0, jump: false, butter: false,
+        chill: false, grabShift: false, grabQ: false, grabE: false,
+      };
       this._bind(el);
     }
-    _bind(el) {
+
+    _bind() {
+      const EAT = new Set([
+        'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight',
+        'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyE',
+        'KeyJ', 'KeyK', 'KeyL', 'ShiftLeft', 'ShiftRight',
+      ]);
       const down = (e) => {
         if (e.repeat) return;
-        const k = e.code;
-        this.keys.add(k);
-        this.pressed.add(k);
-        if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'KeyW', 'KeyA', 'KeyS', 'KeyD'].includes(k)) e.preventDefault();
+        this.keys.add(e.code);
+        this.pressed.add(e.code);
+        if (EAT.has(e.code)) e.preventDefault();
       };
-      const up = (e) => this.keys.delete(e.code);
+      const up = (e) => { this.keys.delete(e.code); this.released.add(e.code); };
       window.addEventListener('keydown', down);
       window.addEventListener('keyup', up);
       window.addEventListener('blur', () => this.keys.clear());
     }
+
+    held(code) { return this.keys.has(code); }
     /** true once, on the frame the key went down */
     tapped(code) {
       if (this.pressed.has(code)) { this.pressed.delete(code); return true; }
       return false;
     }
-    endFrame() { this.pressed.clear(); }
+    letGo(code) {
+      if (this.released.has(code)) { this.released.delete(code); return true; }
+      return false;
+    }
+    endFrame() { this.pressed.clear(); this.released.clear(); }
 
     poll() {
       const k = this.keys;
-      let turn = 0, flip = 0;
-      if (k.has('KeyA') || k.has('ArrowLeft')) turn -= 1;
-      if (k.has('KeyD') || k.has('ArrowRight')) turn += 1;
+      let turn = 0, flip = 0, roll = 0;
+      if (k.has('KeyA')) turn -= 1;
+      if (k.has('KeyD')) turn += 1;
       if (k.has('KeyW') || k.has('ArrowUp')) flip -= 1;
-      if (k.has('KeyS') || k.has('ArrowDown')) flip += 1;
+      if (k.has('KeyS')) flip += 1;
+      if (k.has('KeyJ') || k.has('ArrowLeft')) roll -= 1;
+      if (k.has('KeyL') || k.has('ArrowRight')) roll += 1;
 
-      // gamepad: left stick steers, A jumps, bumpers grab
+      let chill = k.has('ArrowDown');
+      let butter = k.has('KeyK');
+      let jump = k.has('Space');
+      let gS = k.has('ShiftLeft') || k.has('ShiftRight');
+      let gQ = k.has('KeyQ');
+      let gE = k.has('KeyE');
+
+      // gamepad: left stick carves and spins, right stick rolls,
+      // A pops, bumpers and triggers grab, B butters.
       const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      let padJump = false, padQ = false, padE = false;
       for (const p of pads) {
         if (!p) continue;
-        const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
+        const ax = p.axes[0] || 0, ay = p.axes[1] || 0, rx = p.axes[2] || 0;
         if (Math.abs(ax) > 0.18) turn = clamp(turn + ax, -1, 1);
         if (Math.abs(ay) > 0.18) flip = clamp(flip + ay, -1, 1);
-        padJump = padJump || !!(p.buttons[0] && p.buttons[0].pressed);
-        padQ = padQ || !!(p.buttons[4] && p.buttons[4].pressed) || !!(p.buttons[6] && p.buttons[6].value > 0.4);
-        padE = padE || !!(p.buttons[5] && p.buttons[5].pressed) || !!(p.buttons[7] && p.buttons[7].value > 0.4);
+        if (Math.abs(rx) > 0.22) roll = clamp(roll + rx, -1, 1);
+        const B = p.buttons;
+        jump = jump || !!(B[0] && B[0].pressed);
+        butter = butter || !!(B[1] && B[1].pressed);
+        gS = gS || !!(B[2] && B[2].pressed);
+        gQ = gQ || !!(B[4] && B[4].pressed) || !!(B[6] && B[6].value > 0.4);
+        gE = gE || !!(B[5] && B[5].pressed) || !!(B[7] && B[7].value > 0.4);
+        chill = chill || !!(B[3] && B[3].pressed);
         break;
       }
 
-      turn = clamp(turn + this.touch.turn, -1, 1);
-      flip = clamp(flip + this.touch.flip, -1, 1);
-
-      this.turn = turn;
-      this.flip = flip;
-      // W doubles as tuck on the ground and front-flip in the air
-      this.tuck = flip < -0.3 ? 1 : 0;
-      this.brake = flip > 0.3 ? 1 : 0;
-      this.jump = k.has('Space') || padJump || this.touch.jump;
-      this.grabQ = k.has('KeyQ') || padQ || this.touch.grabQ;
-      this.grabE = k.has('KeyE') || padE || this.touch.grabE;
+      const t = this.touch;
+      this.turn = clamp(turn + t.turn, -1, 1);
+      this.flip = clamp(flip + t.flip, -1, 1);
+      this.roll = clamp(roll + t.roll, -1, 1);
+      this.tuck = this.flip < -0.3 ? 1 : 0;
+      this.brake = this.flip > 0.3 ? 1 : 0;
+      this.jump = jump || t.jump;
+      this.butter = butter || t.butter;
+      this.chill = chill || t.chill;
+      this.grabShift = gS || t.grabShift;
+      this.grabQ = gQ || t.grabQ;
+      this.grabE = gE || t.grabE;
+      this.anyGrab = this.grabShift || this.grabQ || this.grabE;
       return this;
     }
   }
@@ -77,13 +151,14 @@
     constructor(root) {
       this.root = root;
       this.el = {};
-      ['speed', 'alt', 'score', 'combo', 'trail', 'trick', 'live', 'charge', 'chargeFill',
-       'toast', 'runline', 'liftHint'].forEach((id) => {
+      ['speed', 'alt', 'left', 'score', 'trail', 'trick', 'tricksub', 'live',
+       'charge', 'chargeFill', 'toast', 'liftHint', 'chain', 'timer',
+       'speedbar', 'butter', 'chill'].forEach((id) => {
         this.el[id] = root.querySelector('#hud-' + id);
       });
       this.toastTimer = 0;
       this.trickTimer = 0;
-      this.comboTimer = 0;
+      this.chainTimer = 0;
     }
 
     setTrail(name, diff) {
@@ -96,22 +171,35 @@
       e.hidden = !name;
     }
 
-    showTrick(text, pts, quality) {
+    /** The big readout: trick name, then the points it was paid. */
+    showTrick(text, pts, opts) {
       const e = this.el.trick;
       if (!e) return;
-      e.innerHTML = `<span class="tk-name">${text}</span><span class="tk-pts">+${pts.toLocaleString()}</span>`;
-      e.dataset.quality = quality > 0.82 ? 'perfect' : quality > 0.5 ? 'clean' : 'sketchy';
+      const o = opts || {};
+      e.innerHTML =
+        `<span class="tk-name">${text}</span>` +
+        (pts != null ? `<span class="tk-pts">+${Math.round(pts).toLocaleString()}</span>` : '');
+      e.dataset.tone = o.repeat ? 'repeat' : o.call === 'CRASH' ? 'bad' : o.call === 'STOMPED' ? 'good' : '';
       e.hidden = false;
       e.classList.remove('pop'); void e.offsetWidth; e.classList.add('pop');
-      this.trickTimer = 2.2;
+      const sub = this.el.tricksub;
+      if (sub) {
+        sub.textContent = o.sub || '';
+        sub.hidden = !o.sub;
+      }
+      this.trickTimer = 2.4;
     }
 
-    showCombo(chain) {
-      const e = this.el.combo;
+    /** The open line: every link so far, and what it is worth multiplied. */
+    showChain(book) {
+      const e = this.el.chain;
       if (!e) return;
-      if (!chain || !chain.length) { e.hidden = true; return; }
+      if (!book.links) { e.hidden = true; return; }
+      const mult = book.flowMult;
       e.hidden = false;
-      e.innerHTML = chain.map((c) => `<span>${c.name}</span>`).join('<i>+</i>');
+      e.innerHTML =
+        book.line.map((c) => `<span>${c.name}</span>`).join('<i>+</i>') +
+        `<b>x${mult.toFixed(2).replace(/0$/, '')}</b>`;
     }
 
     toast(msg, ms = 2600) {
@@ -125,35 +213,53 @@
 
     update(dt, g) {
       const sk = g.skier;
-      if (this.el.speed) this.el.speed.textContent = Math.round(U.mph(sk.speed));
-      if (this.el.alt) this.el.alt.textContent = Math.round(U.toFt(sk.pos.y)).toLocaleString();
-      if (this.el.score) this.el.score.textContent = Math.round(g.book.total).toLocaleString();
+      const E = this.el;
+      if (E.speed) E.speed.textContent = Math.round(sk.speed * 3.6);
+      if (E.speedbar) E.speedbar.style.width = clamp(sk.speed * 3.6 / 130, 0, 1) * 100 + '%';
+      if (E.alt) E.alt.textContent = Math.round(sk.pos.y).toLocaleString();
+      if (E.left && g.distanceLeft != null) E.left.textContent = (g.distanceLeft / 1000).toFixed(1);
+      if (E.score) E.score.textContent = Math.round(g.book.total).toLocaleString();
+      if (E.timer) {
+        const t = Math.max(0, g.runTime || 0);
+        E.timer.textContent = String(Math.floor(t / 60)).padStart(2, '0') + ':' +
+          String(Math.floor(t % 60)).padStart(2, '0');
+      }
 
       // live rotation readout while airborne
-      if (this.el.live) {
+      if (E.live) {
         if (!sk.grounded && !sk.crashed && !sk.onRail) {
-          const spin = Math.abs(sk.spin) * U.RAD;
-          const flip = Math.abs(sk.flip) * U.RAD;
           const bits = [];
+          const spin = Math.abs(sk.spin) * U.RAD;
+          if (sk.axis) bits.push(sk.axis.toUpperCase());
           if (spin > 60) bits.push(`${Math.round(spin / 90) * 90}&deg;`);
-          if (flip > 70) bits.push(`${(flip / 360).toFixed(1)} flip`);
-          if (sk.maxTilt * U.RAD > 22) bits.unshift('CORK');
-          this.el.live.innerHTML = bits.join(' &middot; ');
-          this.el.live.hidden = !bits.length;
-        } else this.el.live.hidden = true;
+          const over = Math.max(Math.abs(sk.flip), Math.abs(sk.roll)) * U.RAD;
+          if (over > 200 && !sk.axis) bits.push(`${(over / 360).toFixed(1)} over`);
+          if (sk.grabNames.length) bits.push(sk.grabNames.join('+'));
+          E.live.innerHTML = bits.join(' &middot; ');
+          E.live.hidden = !bits.length;
+        } else E.live.hidden = true;
       }
 
-      if (this.el.chargeFill) {
-        this.el.charge.hidden = sk.charge < 0.02;
-        this.el.chargeFill.style.width = (sk.charge * 100).toFixed(0) + '%';
+      if (E.chargeFill) {
+        E.charge.hidden = sk.charge < 0.02;
+        E.chargeFill.style.width = (sk.charge * 100).toFixed(0) + '%';
       }
+      if (E.butter) E.butter.hidden = !sk.pressing;
+      if (E.chill) E.chill.hidden = !sk.chilling;
 
-      if (this.trickTimer > 0) { this.trickTimer -= dt; if (this.trickTimer <= 0) this.el.trick.hidden = true; }
-      if (this.toastTimer > 0) { this.toastTimer -= dt; if (this.toastTimer <= 0) this.el.toast.hidden = true; }
-      this.showCombo(g.book.combo);
+      if (this.trickTimer > 0) {
+        this.trickTimer -= dt;
+        if (this.trickTimer <= 0) {
+          E.trick.hidden = true;
+          if (E.tricksub) E.tricksub.hidden = true;
+        }
+      }
+      if (this.toastTimer > 0) { this.toastTimer -= dt; if (this.toastTimer <= 0) E.toast.hidden = true; }
+      this.showChain(g.book);
     }
   }
 
   C7.Input = Input;
   C7.Hud = Hud;
+  C7.BINDINGS = BINDINGS;
 })(window.C7);
