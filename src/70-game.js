@@ -1,0 +1,417 @@
+/* ============================================================
+   Cork7 AZ — game orchestration
+   ============================================================ */
+(function (C7) {
+  const U = C7.util;
+  const { clamp, lerp, damp, ft, toFt, DEG, TAU } = U;
+
+  class Game {
+    constructor(canvas, ui) {
+      this.canvas = canvas;
+      this.ui = ui;
+      this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+      this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
+      this.renderer.setClearColor(0xbcd9f2);
+      this.camera = new THREE.PerspectiveCamera(64, 1, 0.5, 9000);
+      this.input = new C7.Input(canvas);
+      this.audio = new C7.Audio();
+      this.book = new C7.tricks.Scorebook();
+      this.hud = new C7.Hud(ui.hud);
+      this.state = 'menu';
+      this.paused = false;
+      this.camPos = new THREE.Vector3();
+      this.camAim = new THREE.Vector3();
+      this.riding = null;
+      this.clock = 0;
+      this.grab = { held: 0, name: null, time: 0, best: 0 };
+      this.stillTime = 0;
+      this._tmpV = new THREE.Vector3();
+      this._q1 = new THREE.Quaternion();
+      this._q2 = new THREE.Quaternion();
+      this._q3 = new THREE.Quaternion();
+      this._m = new THREE.Matrix4();
+      this.bestByMap = {};
+      addEventListener('resize', () => this.resize());
+    }
+
+    resize() {
+      const w = this.canvas.clientWidth || innerWidth;
+      const h = this.canvas.clientHeight || innerHeight;
+      this.renderer.setSize(w, h, false);
+      this.camera.aspect = w / Math.max(1, h);
+      this.camera.updateProjectionMatrix();
+    }
+
+    /* ---------------- map loading ---------------- */
+    loadMap(id) {
+      const def = C7.maps[id];
+      this.mapId = id;
+      if (this.scene) this.disposeScene();
+
+      const world = (this.world = C7.buildWorld(def));
+      const scene = (this.scene = new THREE.Scene());
+
+      const sky = C7.scene.buildSky(def.sky || 'bluebird');
+      scene.add(sky.mesh);
+      const S = sky.spec;
+      scene.fog = new THREE.Fog(S.fog, S.fogNear, S.fogFar);
+      this.renderer.setClearColor(S.fog);
+
+      const sun = new THREE.DirectionalLight(S.light, 2.05);
+      sun.position.set(-620, 900, 520);
+      scene.add(sun);
+      scene.add(new THREE.HemisphereLight(0xdcecff, S.amb, 0.62));
+
+      scene.add(C7.scene.buildTerrain(world, S));
+      const trees = C7.scene.buildTrees(world);
+      scene.add(trees);
+      this.treeGrid = new C7.scene.TreeGrid(trees.userData.spots);
+      if (world.lifts.length) scene.add(C7.scene.buildLifts(world));
+      if (world.field.features.length) scene.add(C7.scene.buildKickers(world));
+      if (world.rails.length) scene.add(C7.scene.buildParkProps(world));
+      if (world.pois.length) scene.add(C7.scene.buildPois(world));
+      if (world.trails.length) scene.add(C7.scene.buildTrailMarkers(world));
+
+      this.rider = C7.scene.buildRider();
+      scene.add(this.rider);
+      this.spray = new C7.scene.Spray(scene);
+
+      this.skier = new C7.Skier(world.field);
+      this.book.reset();
+      this.spawn();
+      this.resize();
+      this.ui.onMapLoaded(this, def, world);
+    }
+
+    disposeScene() {
+      this.scene.traverse((o) => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) (Array.isArray(o.material) ? o.material : [o.material]).forEach((m) => m.dispose());
+      });
+      this.scene = null;
+    }
+
+    /** the lift whose top we drop in at */
+    homeLift() {
+      const w = this.world;
+      if (!w.lifts.length) return null;
+      const want = this.world.def.spawn && this.world.def.spawn.lift;
+      return w.lifts.find((l) => l.name === want) || w.lifts[0];
+    }
+
+    spawn(lift) {
+      const w = this.world, f = w.field;
+      const L = lift || this.homeLift();
+      let x, z, heading;
+      if (L) {
+        // step a little downhill of the top terminal
+        const fl = f.fallLine(L.top.x, L.top.z);
+        x = L.top.x + fl.x * 22;
+        z = L.top.z + fl.z * 22;
+        heading = Math.atan2(fl.x, fl.z);
+      } else {
+        x = lerp(f.x0, f.x1, 0.5);
+        z = f.z0 + (f.z1 - f.z0) * 0.08;
+        const fl = f.fallLine(x, z);
+        heading = Math.atan2(fl.x, fl.z);
+      }
+      this.skier.reset(x, z, heading);
+      this.lastLift = L;
+      this.book.closeCombo();
+      this.runStart = this.clock;
+      this.runTop = this.skier.pos.y;
+      this.camPos.set(x, this.skier.pos.y + 10, z + 14);
+    }
+
+    /* ---------------- lift rides ---------------- */
+    nearestLiftBase(maxDist = 70) {
+      const p = this.skier.pos;
+      let best = null, bd = maxDist * maxDist;
+      this.world.lifts.forEach((l) => {
+        if (l.kind === 'carpet') return;
+        const dx = p.x - l.base.x, dz = p.z - l.base.z;
+        const d = dx * dx + dz * dz;
+        if (d < bd) { bd = d; best = l; }
+      });
+      return best;
+    }
+
+    startRide(lift) {
+      if (!lift) return;
+      this.riding = { lift, t: 0, dur: Math.max(5, lift.base.distanceTo(lift.top) / 48) };
+      this.book.closeCombo();
+      this.rider.visible = false;
+      this.hud.toast(`${lift.name} — hold F to skip`, 2200);
+    }
+
+    endRide() {
+      const L = this.riding.lift;
+      this.riding = null;
+      this.rider.visible = true;
+      this.spawn(L);
+    }
+
+    /* ---------------- per-frame ---------------- */
+    step(dt) {
+      this.clock += dt;
+      const inp = this.input.poll();
+      const sk = this.skier;
+
+      if (this.input.tapped('KeyM')) this.ui.toggleMap();
+      if (this.input.tapped('Escape')) this.ui.togglePause();
+      if (this.input.tapped('KeyH')) this.ui.toggleHelp();
+
+      if (this.riding) {
+        this.riding.t += dt / this.riding.dur;
+        if (inp.jump || this.input.tapped('KeyF') || this.keyHeld('KeyF')) this.riding.t += dt * 6;
+        if (this.riding.t >= 1) this.endRide();
+        else this.rideCamera(dt);
+        this.spray.update(dt);
+        this.animateCarriers(dt);
+        return;
+      }
+
+      if (this.input.tapped('KeyR')) { this.book.bail(); this.spawn(this.lastLift); }
+      if (this.input.tapped('KeyF')) {
+        const L = this.nearestLiftBase(90) || this.lastLift;
+        this.startRide(L);
+        return;
+      }
+
+      // --- grabs -------------------------------------------------
+      const held = (inp.grabQ ? 1 : 0) | (inp.grabE ? 2 : 0);
+      if (!sk.grounded && !sk.crashed && !sk.onRail) {
+        if (held) {
+          this.grab.time += dt;
+          const nm = C7.tricks.grabName(held, inp.turn, inp.flip);
+          if (nm) this.grab.name = nm;
+          this.grab.best = Math.max(this.grab.best, this.grab.time);
+        }
+      }
+
+      sk.update(dt, inp, this.callbacks());
+      this.checkRails();
+      this.checkTrees();
+
+      // --- combo timer -------------------------------------------
+      const closed = this.book.update(dt);
+      if (closed && closed.gained > 0) {
+        this.hud.toast(`${closed.tricks.length > 1 ? `${closed.tricks.length}-trick combo  x${closed.mult.toFixed(1)}  ` : ''}+${closed.gained.toLocaleString()}`);
+        this.audio.blip('score', 1);
+      }
+
+      // --- trail name ---------------------------------------------
+      const tid = this.world.field.trailIdAt(sk.pos.x, sk.pos.z);
+      const tr = tid >= 0 ? this.world.trails[tid] : null;
+      this.hud.setTrail(tr ? tr.name : '', tr ? tr.diff : '');
+
+      // --- spray ---------------------------------------------------
+      if (sk.grounded && !sk.crashed && sk.sprayRate > 1.2 && sk.speed > 2) {
+        const n = clamp(Math.round(sk.sprayRate * 0.25), 1, 6);
+        const back = -0.5;
+        this.spray.emit(
+          sk.pos.x + sk.vel.x * back * 0.05, sk.pos.y, sk.pos.z + sk.vel.z * back * 0.05,
+          -sk.vel.x * 0.18, 1.4, -sk.vel.z * 0.18, n
+        );
+      }
+      this.spray.update(dt);
+      this.animateCarriers(dt);
+      this.updateRider(dt);
+      this.updateCamera(dt);
+      this.audio.update(dt, sk, !sk.grounded);
+
+      // --- stuck? offer the lift ------------------------------------
+      if (sk.speed < 1.4 && sk.grounded) this.stillTime += dt; else this.stillTime = 0;
+      if (this.ui.el.liftHint) this.ui.el.liftHint.hidden = this.stillTime < 1.6;
+
+      this.hud.update(dt, this);
+      this.input.endFrame();
+    }
+
+    keyHeld(code) { return this.input.keys.has(code); }
+
+    callbacks() {
+      if (this._cb) return this._cb;
+      const self = this;
+      this._cb = {
+        onTakeoff() {
+          self.grab = { held: 0, name: null, time: 0, best: 0 };
+        },
+        onPop(pos, charge) {
+          self.spray.emit(pos.x, pos.y, pos.z, 0, 2.5, 0, Math.round(4 + charge * 8));
+        },
+        onLand(report, sk) {
+          report.grab = self.grab.name;
+          report.grabTime = self.grab.time;
+          report.grabTweaked = self.grab.time > 0.85;
+          self.spray.emit(sk.pos.x, sk.pos.y, sk.pos.z, 0, 2.2, 0, clamp(Math.round(report.impact), 2, 14));
+          if (report.crashed) return;
+          self.audio.blip('land', clamp(report.impact / 14, 0.25, 1));
+          const t = self.book.land(report);
+          if (t) self.hud.showTrick(t.name, t.pts, report.quality);
+        },
+        onCrash(sk) {
+          const lost = self.book.bail();
+          self.audio.blip('crash', 1);
+          self.hud.toast(lost > 0 ? `Bail — lost ${lost.toLocaleString()}` : 'Bail');
+          self.spray.emit(sk.pos.x, sk.pos.y, sk.pos.z, 0, 3, 0, 22);
+        },
+        onRailOn(rail) { self.hud.toast(rail.kind === 'box' ? 'Boardslide' : '50-50', 1200); },
+        onRailOff(rail, spun, sk) {
+          const deg = Math.round(Math.abs(spun) * U.RAD / 90) * 90;
+          const pts = 120 + deg * 1.4 + rail.length * 8;
+          self.book.combo.push({ name: deg >= 90 ? `${rail.kind === 'box' ? 'Boardslide' : '50-50'} ${deg} Out` : (rail.kind === 'box' ? 'Boardslide' : '50-50'), pts: Math.round(pts) });
+          self.book.comboValue += Math.round(pts);
+          self.book.comboTimer = 3;
+        },
+      };
+      return this._cb;
+    }
+
+    checkRails() {
+      const sk = this.skier;
+      if (sk.onRail || sk.crashed) return;
+      const p = sk.pos;
+      for (const r of this.world.rails) {
+        const dx = p.x - r.a.x, dz = p.z - r.a.z;
+        const t = dx * r.dir.x + dz * r.dir.z;
+        if (t < -0.5 || t > r.length + 0.5) continue;
+        const lat = Math.abs(dx * -r.dir.z + dz * r.dir.x);
+        if (lat > r.width * 0.5 + 0.55) continue;
+        const railY = lerp(r.a.y, r.b.y, clamp(t / r.length, 0, 1)) + r.top;
+        if (p.y > railY - 0.35 && p.y < railY + 1.1 && sk.vel.y <= 1.0) {
+          sk.pos.y = railY;
+          sk.enterRail(r, this.callbacks());
+          return;
+        }
+      }
+    }
+
+    checkTrees() {
+      const sk = this.skier;
+      if (sk.crashed || !this.treeGrid) return;
+      if (sk.speed < 6) return;
+      // only trunks you could actually hit: you clear them in the air
+      const f = this.world.field;
+      if (sk.pos.y - f.demAt(sk.pos.x, sk.pos.z) > 4.5) return;
+      const h = this.treeGrid.hit(sk.pos.x, sk.pos.z, 0.75);
+      if (h) {
+        sk.crash(this.callbacks());
+        this.hud.toast('Tree.');
+      }
+    }
+
+    animateCarriers(dt) {
+      (this.world.carriers || []).forEach((c) => {
+        const { cablePts, dir, len } = c.userData;
+        c.children.forEach((car) => {
+          car.userData.t = (car.userData.t + dt * 4.2 / Math.max(len, 1)) % 1;
+          const t = car.userData.t;
+          const fi = t * (cablePts.length - 1);
+          const i = Math.min(cablePts.length - 2, Math.floor(fi));
+          const k = fi - i;
+          const a = cablePts[i], b = cablePts[i + 1];
+          const off = car.userData.side * 1.5;
+          car.position.set(
+            lerp(a.x, b.x, k) - dir.z * off,
+            lerp(a.y, b.y, k) - 1.9,
+            lerp(a.z, b.z, k) + dir.x * off
+          );
+          car.rotation.y = Math.atan2(dir.x, dir.z);
+        });
+      });
+    }
+
+    /* ---------------- visuals ---------------- */
+    updateRider(dt) {
+      const sk = this.skier, r = this.rider;
+      r.position.copy(sk.pos);
+      const body = r.userData.body;
+
+      if (sk.crashed) {
+        this.tumble = (this.tumble || 0) + dt * 7;
+        r.rotation.set(this.tumble, sk.heading, this.tumble * 0.7);
+        body.position.y = 0;
+        return;
+      }
+      this.tumble = 0;
+      r.rotation.set(0, 0, 0);
+
+      if (sk.grounded || sk.onRail) {
+        const n = sk.lastGroundNormal;
+        const fwd = this._tmpV.set(Math.sin(sk.heading), 0, Math.cos(sk.heading));
+        fwd.addScaledVector(n, -fwd.dot(n)).normalize();
+        const right = new THREE.Vector3().crossVectors(n, fwd).normalize();
+        this._m.makeBasis(right, n, fwd);
+        r.quaternion.setFromRotationMatrix(this._m);
+        // lean into the turn, compress through the charge
+        body.rotation.z = damp(body.rotation.z, -sk.edge * 0.42, 9, dt);
+        body.position.y = -sk.crouch * 0.34;
+        body.rotation.x = damp(body.rotation.x, sk.crouch * 0.4 + clamp(sk.speed / 60, 0, 0.45), 8, dt);
+      } else {
+        const qy = this._q1.setFromAxisAngle(new THREE.Vector3(0, 1, 0), sk.heading);
+        const qt = this._q2.setFromAxisAngle(new THREE.Vector3(0, 0, 1), sk.tilt);
+        const qf = this._q3.setFromAxisAngle(new THREE.Vector3(1, 0, 0), sk.flip);
+        r.quaternion.copy(qy).multiply(qt).multiply(qf);
+        body.position.y = 0;
+        // tuck for the grab
+        const g = this.grab.name ? 1 : 0;
+        body.rotation.x = damp(body.rotation.x, 0.55 * g, 10, dt);
+        body.rotation.z = damp(body.rotation.z, 0, 6, dt);
+      }
+    }
+
+    updateCamera(dt) {
+      const sk = this.skier;
+      const air = !sk.grounded && !sk.onRail;
+      const spd = sk.speed;
+      const dist = lerp(8.5, 15.5, clamp(spd / 38, 0, 1)) + (air ? 3.5 : 0);
+      const high = lerp(3.0, 4.4, clamp(spd / 38, 0, 1)) + (air ? 2.2 : 0);
+
+      // look along travel, not along the skis, so spins don't whip the view
+      let dirX = sk.vel.x, dirZ = sk.vel.z;
+      const l = Math.hypot(dirX, dirZ);
+      if (l < 2) { dirX = Math.sin(sk.heading); dirZ = Math.cos(sk.heading); }
+      else { dirX /= l; dirZ /= l; }
+
+      const want = this._tmpV.set(
+        sk.pos.x - dirX * dist,
+        sk.pos.y + high,
+        sk.pos.z - dirZ * dist
+      );
+      const lambda = air ? 3.4 : 6.0;
+      this.camPos.x = damp(this.camPos.x, want.x, lambda, dt);
+      this.camPos.y = damp(this.camPos.y, want.y, lambda, dt);
+      this.camPos.z = damp(this.camPos.z, want.z, lambda, dt);
+
+      // never let the camera sink into the hill
+      const floor = this.world.field.demAt(this.camPos.x, this.camPos.z) + 2.2;
+      if (this.camPos.y < floor) this.camPos.y = floor;
+
+      this.camera.position.copy(this.camPos);
+      this.camAim.x = damp(this.camAim.x, sk.pos.x + dirX * 6, 7, dt);
+      this.camAim.y = damp(this.camAim.y, sk.pos.y + 1.7, 7, dt);
+      this.camAim.z = damp(this.camAim.z, sk.pos.z + dirZ * 6, 7, dt);
+      this.camera.lookAt(this.camAim);
+
+      const fov = lerp(62, 84, clamp(spd / 46, 0, 1));
+      if (Math.abs(this.camera.fov - fov) > 0.15) {
+        this.camera.fov = damp(this.camera.fov, fov, 4, dt);
+        this.camera.updateProjectionMatrix();
+      }
+    }
+
+    rideCamera(dt) {
+      const { lift, t } = this.riding;
+      const p = new THREE.Vector3().copy(lift.base).lerp(lift.top, t);
+      const f = this.world.field;
+      p.y = Math.max(p.y, f.demAt(p.x, p.z)) + 9;
+      this.camera.position.copy(p).add(new THREE.Vector3(-8, 2.5, -8));
+      this.camera.lookAt(lift.top.x, lift.top.y + 6, lift.top.z);
+    }
+
+    render() { this.renderer.render(this.scene, this.camera); }
+  }
+
+  C7.Game = Game;
+})(window.C7);
