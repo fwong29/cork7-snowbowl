@@ -111,8 +111,9 @@
       scene.add(new THREE.HemisphereLight(S.hor, S.amb, S.hemiI != null ? S.hemiI : 1.0));
 
       // trees first: the terrain mesh bakes their shadows into its colours
-      const trees = C7.scene.buildTrees(world);
-      scene.add(C7.scene.buildTerrain(world, S, trees.userData.crowns));
+      const forest = C7.scene.forestMask(world.field, def);
+      const trees = C7.scene.buildTrees(world, forest);
+      scene.add(C7.scene.buildTerrain(world, S, trees.userData.crowns, forest));
       scene.add(trees);
       this.treeGrid = new C7.scene.TreeGrid(trees.userData.spots);
 
@@ -134,6 +135,14 @@
       this.rider.traverse((o) => { if (o.isMesh) o.castShadow = true; });
       scene.add(this.rider);
       this.spray = new C7.scene.Spray(scene);
+
+      // the longest run on the map, until the rider is actually on one
+      this._routeId = -1;
+      if (world.trails.length) {
+        let best = world.trails[0];
+        world.trails.forEach((t) => { if (t.pts.length > best.pts.length) best = t; });
+        this.hud.setRoute(best.pts);
+      } else this.hud.setRoute(null);
 
       this.skier = new C7.Skier(world.field);
       this.book.reset();
@@ -277,6 +286,9 @@
       const tid = this.world.field.trailIdAt(sk.pos.x, sk.pos.z);
       const tr = tid >= 0 ? this.world.trails[tid] : null;
       this.hud.setTrail(tr ? tr.name : '', tr ? tr.diff : '');
+      // the corner trace follows whichever run you are actually on; off
+      // the trails it keeps the last one rather than blinking out
+      if (tr && this._routeId !== tid) { this._routeId = tid; this.hud.setRoute(tr.pts); }
 
       // --- spray ---------------------------------------------------
       if (sk.grounded && !sk.crashed && sk.sprayRate > 1.2 && sk.speed > 2) {

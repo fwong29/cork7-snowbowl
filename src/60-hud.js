@@ -158,12 +158,98 @@
       this.el = {};
       ['speed', 'alt', 'left', 'score', 'trail', 'trick', 'tricksub', 'live',
        'charge', 'chargeFill', 'toast', 'liftHint', 'chain', 'timer',
-       'speedbar', 'butter', 'chill'].forEach((id) => {
+       'speedbar', 'butter', 'chill', 'map'].forEach((id) => {
         this.el[id] = root.querySelector('#hud-' + id);
       });
+      this.route = null;
       this.toastTimer = 0;
       this.trickTimer = 0;
       this.chainTimer = 0;
+    }
+
+    /* ---------------- the route trace ----------------
+       Cork7 draws the run itself in the bottom corner - no panel and no
+       border, just the line, with where you are on it. It is the one bit
+       of the HUD that tells you something the numbers cannot: whether the
+       pitch below you bends away, and how much of it is behind you. */
+    setRoute(pts) {
+      const c = this.el.map;
+      if (!c) return;
+      if (!pts || pts.length < 2) { this.route = null; c.hidden = true; return; }
+      c.hidden = false;
+      // fit the run into the canvas, rotated so the fall line runs downward
+      let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+      pts.forEach((p) => {
+        if (p.x < x0) x0 = p.x; if (p.x > x1) x1 = p.x;
+        if (p.z < z0) z0 = p.z; if (p.z > z1) z1 = p.z;
+      });
+      // the long axis of the run becomes the canvas's long axis
+      const swap = (x1 - x0) > (z1 - z0);
+      const u0 = swap ? x0 : z0, u1 = swap ? x1 : z1;
+      const v0 = swap ? z0 : x0, v1 = swap ? z1 : x1;
+      // downhill should point down the canvas
+      const flip = (swap ? pts[pts.length - 1].x - pts[0].x : pts[pts.length - 1].z - pts[0].z) < 0;
+      const PAD = 14, W = c.width, H = c.height;
+      const su = (H - PAD * 2) / Math.max(1, u1 - u0);
+      const sv = (W - PAD * 2) / Math.max(1, v1 - v0);
+      const sc = Math.min(su, sv);
+      const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
+      this.route = {
+        pts, swap, flip, sc, cu, cv, W, H,
+        at: (x, z) => {
+          const u = this.route.swap ? x : z, v = this.route.swap ? z : x;
+          const du = (u - this.route.cu) * this.route.sc * (this.route.flip ? -1 : 1);
+          return [this.route.W / 2 + (v - this.route.cv) * this.route.sc, this.route.H / 2 + du];
+        },
+      };
+      this._drawRoute(null);
+    }
+
+    _drawRoute(here) {
+      const c = this.el.map, R = this.route;
+      if (!c || !R) return;
+      const g = c.getContext('2d');
+      g.clearRect(0, 0, c.width, c.height);
+
+      // the run as a dotted trace: a solid line at this size turns into a
+      // grey worm, and the dots read as a route the way a trail map does
+      g.fillStyle = 'rgba(255,255,255,.82)';
+      let acc = 1e9, prev = null;
+      for (let i = 0; i < R.pts.length; i++) {
+        const [px, py] = R.at(R.pts[i].x, R.pts[i].z);
+        if (prev) acc += Math.hypot(px - prev[0], py - prev[1]);
+        prev = [px, py];
+        if (acc < 7) continue;
+        acc = 0;
+        g.beginPath();
+        g.arc(px, py, 2.1, 0, 6.2832);
+        g.fill();
+      }
+      // the ends: open circle at the top, filled at the bottom
+      const ends = [R.pts[0], R.pts[R.pts.length - 1]];
+      ends.forEach((p, k) => {
+        const [px, py] = R.at(p.x, p.z);
+        g.beginPath();
+        g.arc(px, py, 4.4, 0, 6.2832);
+        g.lineWidth = 2.2;
+        g.strokeStyle = 'rgba(255,255,255,.9)';
+        if (k) { g.fillStyle = 'rgba(255,255,255,.95)'; g.fill(); } else g.stroke();
+      });
+
+      if (here) {
+        const [px, py] = R.at(here.x, here.z);
+        g.beginPath();
+        g.arc(px, py, 7.5, 0, 6.2832);
+        g.fillStyle = 'rgba(40,120,220,.30)';
+        g.fill();
+        g.beginPath();
+        g.arc(px, py, 4.2, 0, 6.2832);
+        g.fillStyle = '#5ab0ff';
+        g.fill();
+        g.lineWidth = 2;
+        g.strokeStyle = 'rgba(255,255,255,.95)';
+        g.stroke();
+      }
     }
 
     setTrail(name, diff) {
@@ -224,6 +310,9 @@
       if (E.alt) E.alt.textContent = Math.round(sk.pos.y).toLocaleString();
       if (E.left && g.distanceLeft != null) E.left.textContent = (g.distanceLeft / 1000).toFixed(1);
       if (E.score) E.score.textContent = Math.round(g.book.total).toLocaleString();
+      // the dot only needs to move a few times a second
+      this._mapT = (this._mapT || 0) + dt;
+      if (this.route && this._mapT > 0.12) { this._mapT = 0; this._drawRoute(sk.pos); }
       if (E.timer) {
         const t = Math.max(0, g.runTime || 0);
         E.timer.textContent = String(Math.floor(t / 60)).padStart(2, '0') + ':' +

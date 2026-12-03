@@ -119,6 +119,12 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 #hud-timer{font:italic 800 1.05rem/1 var(--num);letter-spacing:.06em;margin-top:.5rem;text-shadow:var(--shadow)}
 
 /* altitude, bottom left */
+#hud-map{
+  /* the route, drawn at twice the display size so it stays crisp. Cork7
+     draws it bare on the scrim - no panel, no border, no frame. */
+  width:75px;height:165px;margin:0 0 .75rem .1rem;
+  filter:drop-shadow(0 1px 2px rgba(6,14,22,.8)) drop-shadow(0 0 9px rgba(6,14,22,.5));
+}
 #hud-altline{display:flex;align-items:flex-end;font-family:var(--display);
   font-size:clamp(1.35rem,3vw,2rem);line-height:.9;text-shadow:var(--shadow)}
 #hud-leftline{font:italic 800 .72rem/1 var(--num);letter-spacing:.11em;
@@ -270,6 +276,7 @@ body.touch #touch{display:block}
   </div>
 
   <div class="corner bl">
+    <canvas id="hud-map" width="150" height="330"></canvas>
     <div id="hud-altline"><span class="num" id="hud-alt">0</span><span class="unit">m</span></div>
     <div id="hud-leftline"><span class="num" id="hud-left">0</span> km left</div>
   </div>

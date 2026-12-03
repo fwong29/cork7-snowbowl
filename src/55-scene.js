@@ -146,7 +146,7 @@
     // mip-maps to one flat grey past about 80 m, which is exactly how you
     // end up with a mountain that looks like poured plaster.
     const oct = [4, 8, 16, 32, 64];
-    const amp = [0.46, 0.30, 0.21, 0.14, 0.09];
+    const amp = [0.13, 0.22, 0.26, 0.22, 0.17];
     const grids = oct.map((o) => {
       const g = new Float32Array(o * o);
       for (let i = 0; i < g.length; i++) g[i] = rng();
@@ -167,7 +167,7 @@
         let n = 0, tot = 0;
         for (let k = 0; k < oct.length; k++) { n += samp(k, u, v) * amp[k]; tot += amp[k]; }
         n /= tot;
-        const val = clamp(210 + (n - 0.5) * 118, 0, 255) | 0;
+        const val = clamp(212 + (n - 0.5) * 104, 0, 255) | 0;
         const o = (j * N + i) * 4;
         d[o] = val; d[o + 1] = val; d[o + 2] = Math.min(255, val + 6); d[o + 3] = 255;
       }
@@ -181,8 +181,75 @@
     return tex;
   }
 
+  /* ------------- where the forest is -------------
+     Real montane fir runs thirty to a hundred thousand stems per square
+     kilometre. Instancing that is out of the question, and instancing a
+     fiftieth of it is what makes a mountain look like it has a rash
+     instead of a forest - and, worse, leaves nothing for a trail to cut a
+     corridor THROUGH, which is the single thing that makes a ski area
+     read as a ski area from across the valley.
+
+     So the canopy is a field, not a list. The terrain mesh is coloured by
+     it, which gives solid forest at any distance for nothing, and the
+     instanced trees are scattered by the same field so the two agree.
+     The corridors fall out of it: grooming sets the density to zero. */
+  function forestMask(f, def) {
+    const treeline = ft(def.treelineFt ?? 11400);
+    const floor = ft(def.treeFloorFt ?? 8750);
+    if (floor > treeline) return null;
+    const CELL = 11;
+    const nx = Math.max(8, Math.ceil((f.x1 - f.x0) / CELL) + 1);
+    const nz = Math.max(8, Math.ceil((f.z1 - f.z0) / CELL) + 1);
+    const buf = new Float32Array(nx * nz);
+
+    for (let j = 0; j < nz; j++) {
+      const z = f.z0 + j * CELL;
+      for (let i = 0; i < nx; i++) {
+        const x = f.x0 + i * CELL;
+        const y = f.demAt(x, z);
+        // the upper edge is not a line: trees give out over a few hundred
+        // feet, going from closed canopy to krummholz to bare rock
+        let d = clamp((treeline - y) / 190, 0, 1) * clamp((y - floor) / 120, 0, 1);
+        if (d <= 0) { buf[j * nx + i] = 0; continue; }
+        const gx = (f.demAt(x + 14, z) - f.demAt(x - 14, z)) / 28;
+        const gz = (f.demAt(x, z + 14) - f.demAt(x, z - 14)) / 28;
+        const slope = Math.atan(Math.hypot(gx, gz));
+        d *= clamp((44 * DEG - slope) / (9 * DEG), 0, 1);   // nothing holds on the steeps
+        // Openings and edges, not blotches. Fir below the treeline is
+        // closed canopy with meadows punched in it, so the floor is high
+        // and only the clearings come down - the other way round and the
+        // mountain looks like it has mould on it.
+        const n = vn2(x * 0.0034, z * 0.0034) * 0.62 + vn2(x * 0.0115, z * 0.0115) * 0.38;
+        d *= 0.60 + 0.40 * clamp((n - 0.30) / 0.30, 0, 1);
+        if (n < 0.24) d *= clamp(n / 0.24, 0, 1);      // the meadows
+        // and the runs: a groomed corridor is cut, not thinned
+        d *= clamp(1 - f.groomAt(x, z) * 3.4, 0, 1);
+        buf[j * nx + i] = d;
+      }
+    }
+
+    // one box blur, so the corridor edges are cut lines rather than stairs
+    const tmp = new Float32Array(nx * nz);
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const a = Math.max(0, i - 1), b = Math.min(nx - 1, i + 1);
+      tmp[j * nx + i] = (buf[j * nx + a] + buf[j * nx + i] + buf[j * nx + b]) / 3;
+    }
+    for (let j = 0; j < nz; j++) for (let i = 0; i < nx; i++) {
+      const a = Math.max(0, j - 1), b = Math.min(nz - 1, j + 1);
+      buf[j * nx + i] = (tmp[a * nx + i] + tmp[j * nx + i] + tmp[b * nx + i]) / 3;
+    }
+
+    return function at(x, z) {
+      const u = (x - f.x0) / CELL, v = (z - f.z0) / CELL;
+      const i = clamp(Math.floor(u), 0, nx - 2), j = clamp(Math.floor(v), 0, nz - 2);
+      const tx = clamp(u - i, 0, 1), tz = clamp(v - j, 0, 1);
+      return lerp(lerp(buf[j * nx + i], buf[j * nx + i + 1], tx),
+                  lerp(buf[(j + 1) * nx + i], buf[(j + 1) * nx + i + 1], tx), tz);
+    };
+  }
+
   /* ---------------- terrain mesh ---------------- */
-  function buildTerrain(world, sky, crowns) {
+  function buildTerrain(world, sky, crowns, forest) {
     const f = world.field;
     // posts per DEM cell. The real maps are already sampled at about 10 m,
     // which is finer than the mesh needs; the built courses are coarser and
@@ -205,10 +272,16 @@
     // Not paper white. An albedo at the top of the range leaves the shading
     // nowhere to go: the sun blows it out and every slope reads the same.
     const cSnow = new THREE.Color(0xeef3f9);    // off-piste, wind-worked
-    const cGroom = new THREE.Color(0xf8fbfe);   // freshly pisted corduroy
+    const cGroom = new THREE.Color(0xfdfeff);   // freshly pisted corduroy
     const cShade = new THREE.Color(sky.shade || 0x7d97b8);
     const cWarm = new THREE.Color(sky.warm || 0xfff3e2);
     const cRock = new THREE.Color(0x6f7782);
+    // Not a green: a stand of fir seen across a bowl is nearly black, and
+    // picking an actual foliage green here is what makes rendered forest
+    // read as felt. The blue in it is the sky bouncing off the snow under
+    // the canopy, which is most of what you are looking at from above.
+    const cTree = new THREE.Color(0x1b2621);
+    const cTreeLit = new THREE.Color(0x2c3e35);
     const cDirt = new THREE.Color(0x8d9088);
     const tmp = new THREE.Color();
     const shaded = new THREE.Color();
@@ -256,7 +329,9 @@
 
         tmp.copy(cSnow).lerp(cGroom, g);
         // scoured snow is brighter and harder; loaded snow sits duller
-        tmp.multiplyScalar(0.945 + 0.11 * drift * (1 - 0.55 * g));
+        tmp.multiplyScalar(0.930 + 0.125 * drift * (1 - g));
+        // and the piste itself sits a touch proud of the snow around it
+        if (g > 0.05) tmp.multiplyScalar(1 + 0.055 * g);
         // out of the sun, snow is lit by the sky alone, so it goes blue
         /* Snow out of the sun is far darker than it feels like it should
            be. Measured off a real slope the ratio is three or four to one,
@@ -266,6 +341,15 @@
         else tmp.lerp(cWarm, 0.06);
         // a gully sees a fraction of the sky an open face does
         tmp.multiplyScalar(0.70 + 0.30 * sky2);
+
+        /* the canopy, as colour. This is the forest; the instanced trees
+           on top of it are only the texture of its surface. */
+        if (forest) {
+          const fd = forest(x, z);
+          if (fd > 0.004) {
+            tmp.lerp(shade > 0.4 ? cTree : cTreeLit, clamp(fd * 1.2, 0, 0.94));
+          }
+        }
 
         const alpine = clamp((y - treeline) / 140, 0, 1);
         const bare = clamp((slope - 34 * DEG) / (14 * DEG), 0, 1) * (0.45 + 0.55 * alpine);
@@ -282,8 +366,16 @@
     for (let j = 0; j < nz - 1; j++) {
       for (let i = 0; i < nx - 1; i++) {
         const a = j * nx + i, b = a + 1, c = a + nx, d = c + 1;
-        idx[q++] = a; idx[q++] = c; idx[q++] = b;
-        idx[q++] = b; idx[q++] = c; idx[q++] = d;
+        // Alternate the split. Cutting every quad along the same diagonal
+        // gives the whole mesh one shared normal bias, and under a raking
+        // sun that shows up as a diamond quilt across the open faces.
+        if (((i ^ j) & 1) === 0) {
+          idx[q++] = a; idx[q++] = c; idx[q++] = b;
+          idx[q++] = b; idx[q++] = c; idx[q++] = d;
+        } else {
+          idx[q++] = a; idx[q++] = c; idx[q++] = d;
+          idx[q++] = a; idx[q++] = d; idx[q++] = b;
+        }
       }
     }
 
@@ -296,7 +388,7 @@
 
     const tex = snowTexture();
     const mat = new THREE.MeshLambertMaterial({
-      vertexColors: true, map: tex, bumpMap: tex, bumpScale: 1.5,
+      vertexColors: true, map: tex, bumpMap: tex, bumpScale: 0.9,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;
@@ -307,7 +399,7 @@
   }
 
   /* ---------------- forest ---------------- */
-  function buildTrees(world) {
+  function buildTrees(world, forest) {
     const f = world.field;
     const treeline = ft(world.def.treelineFt ?? 11400);
     // below this the cover thins out and the ground shows through; a built
@@ -390,6 +482,9 @@
       if (f.groomAt(x, z) > 0.24) continue;
       const fl = f.fallLine(x, z);
       if (fl.slope > 41 * DEG) continue;
+      // follow the same canopy field the terrain is coloured by, so the
+      // trees stand where the forest is rather than beside it
+      if (forest && rng() > forest(x, z) * 1.25) continue;
 
       const h = lerp(5, 14, rng() * rng() + 0.2);
       const w = h * lerp(0.26, 0.38, rng());
@@ -1119,5 +1214,5 @@
     }
   }
 
-  C7.scene = { _bakeTerrainLight: bakeTerrainLight, buildTerrain, buildTrees, buildLifts, buildLamps, buildRocks, buildParkProps, buildKickers, buildPois, buildTrailMarkers, buildRider, buildSky, Spray, SKIES, TreeGrid };
+  C7.scene = { _bakeTerrainLight: bakeTerrainLight, buildTerrain, buildTrees, forestMask, buildLifts, buildLamps, buildRocks, buildParkProps, buildKickers, buildPois, buildTrailMarkers, buildRider, buildSky, Spray, SKIES, TreeGrid };
 })(window.C7);
