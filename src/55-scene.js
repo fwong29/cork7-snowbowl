@@ -73,7 +73,10 @@
   /* ---------------- terrain mesh ---------------- */
   function buildTerrain(world, sky) {
     const f = world.field;
-    const UP = 2;                       // posts per DEM cell
+    // posts per DEM cell. The real maps are already sampled at about 10 m,
+    // which is finer than the mesh needs; the built courses are coarser and
+    // want the extra subdivision.
+    const UP = f.nx * f.nz > 120000 ? 1 : 2;
     const nx = (f.nx - 1) * UP + 1;
     const nz = (f.nz - 1) * UP + 1;
     const dx = (f.x1 - f.x0) / (nx - 1);
@@ -165,7 +168,13 @@
     // park is machine-made top to bottom, so it sets this out of the way
     const dirtLine = ft(world.def.dirtFt ?? 8900);
     const rng = U.makeRng(4242);
-    const MAX = 16000;
+    // Real cover, not a scattering: the San Francisco Peaks are thick
+    // ponderosa and fir below the treeline, so the count follows the area
+    // of the map rather than being one number for all of them.
+    const areaKm2 = Math.abs((f.x1 - f.x0) * (f.z1 - f.z0)) / 1e6;
+    const MAX = world.def.trees != null
+      ? world.def.trees : Math.min(48000, Math.round(areaKm2 * 2200));
+    const treeFloor = ft(world.def.treeFloorFt ?? 8750);
 
     // One cone per tree. It needs height segments as well as radial ones:
     // with a single band the only vertices are the apex and the base ring,
@@ -208,7 +217,7 @@
       const z = lerp(f.z0, f.z1, rng());
       const y = f.demAt(x, z);
       if (y > treeline - rng() * 70) continue;
-      if (y < ft(8750)) continue;
+      if (y < treeFloor) continue;
       if (f.groomAt(x, z) > 0.24) continue;
       const fl = f.fallLine(x, z);
       if (fl.slope > 41 * DEG) continue;

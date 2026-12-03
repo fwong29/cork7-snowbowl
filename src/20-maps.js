@@ -252,6 +252,7 @@
     stats: { baseFt: 7950, summitFt: 9450, vertFt: 1500 },
     treelineFt: 99999,
     dirtFt: 0,            // machine-made cover, top to bottom
+    treeFloorFt: 0,       // the park runs below the resort's base elevation
     moguls: 0.1,
     groom: 1,
     sky: 'bluebird',

@@ -49,23 +49,29 @@ end. Arrow keys mirror `W`, `J` and `L`; gamepad and touch both work.
 
 ## How accurate is the mountain?
 
-**The terrain is real.** It is USGS 3DEP / NED 1/3 arc-second (10 m) elevation,
-sampled on a 208 × 192 grid at roughly 25 m spacing across
-35.312–35.356 N, 111.668–111.726 W, with no gaps. Spot checks against known
-summits:
+**The terrain is real.** It is USGS 3DEP elevation pulled as a raster from the
+national map, on a 638 × 484 grid at 8.3 m × 10.1 m spacing across
+35.312–35.356 N, 111.668–111.726 W, with no gaps — 309,000 survey posts, true
+10 m detail rather than a resample of it. Spot checks, with the game's figure
+read straight off the grid:
 
 | Point | Game | Actual |
 |---|---|---|
-| Humphreys Peak | 12,620 ft | 12,633 ft |
-| Agassiz Peak | 12,334 ft | 12,356 ft |
-| Hart Prairie base | ~9,210 ft | ~9,200 ft |
+| Humphreys Peak | 12,630 ft | 12,633 ft |
+| Agassiz Peak | 12,353 ft | 12,356 ft |
+| Lowest post in the grid | 8,528 ft | 8,532 ft (resort base) |
+
+The grid's high point falls within about 10 m of Humphreys' published
+coordinates, and Agassiz's within about the same, so the peaks are where they
+are rather than where they looked right.
 
 ### The whole mountain
 
-`Snowbowl — Whole Mountain` is a second map on a separate, wider survey: 240 × 240
-posts at roughly 33 m spacing across 35.300–35.372 N, 111.645–111.725 W, again
-with no gaps. That is the entire San Francisco Peaks massif rather than the ski
-area — 8,221 ft to 12,618 ft, about 4,400 ft of vertical, roughly 8 × 7 km. You
+`Snowbowl — Whole Mountain` is a second map on a separate, wider survey:
+560 × 504 posts at 13.0 m × 15.9 m spacing across 35.300–35.372 N,
+111.645–111.725 W, again with no gaps. That is the entire San Francisco Peaks
+massif rather than the ski area — 8,209 ft to 12,631 ft, about 4,400 ft of
+vertical, roughly 8 × 7 km. You
 start on the summit of Humphreys and can ride any aspect off the crater rim: the
 west face down to the lodges, the Inner Basin inside the crater toward Lockett
 Meadow, Snowslide and Abineau and Bear Jaw off the north ridge, Weatherford and
@@ -76,11 +82,10 @@ The summits are the local maxima of the survey grid itself, not placed by hand:
 
 | Point | Game | Actual |
 |---|---|---|
-| Humphreys Peak | 12,618 ft | 12,633 ft |
-| Agassiz Peak | 12,332 ft | 12,356 ft |
-| Fremont Peak | 11,955 ft | 11,969 ft |
-| Aubineau Peak | 11,817 ft | ~11,838 ft |
-| Rees Peak | 11,465 ft | 11,474 ft |
+| Humphreys Peak | 12,631 ft | 12,633 ft |
+| Agassiz Peak | 12,352 ft | 12,356 ft |
+| Fremont Peak | 11,959 ft | 11,969 ft |
+| Aubineau Peak | 11,845 ft | ~11,838 ft |
 
 **The lifts match the published specs.** Each lift is anchored at its lower
 terminal, walked up the real terrain until it gains the resort's published
@@ -103,6 +108,11 @@ real elevation contours; from there each run is *routed by following the actual
 fall line of the surveyed terrain*, so a trail goes where water would go. The six
 freestyle zones carry their real names and signed feature sizes
 (Red Tail S/M, Round Up S/M/L, Sunset M/L, and so on).
+
+**The forest follows the map, not a budget.** Tree count scales with the area
+of the map — about 2,200 a square kilometre, 48,000 across the ski area — placed
+only below the treeline, off the groomed corridors and off anything steeper than
+41 degrees.
 
 What this is not: a GPS trace of each piste. OpenStreetMap has surveyed geometry
 for Snowbowl's lifts and pistes, which would upgrade run placement from
