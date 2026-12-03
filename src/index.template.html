@@ -22,7 +22,9 @@
   --display:"Knewave","Luckiest Guy",Impact,"Arial Black",sans-serif;
   --num:"Barlow Condensed","DM Sans",sans-serif;
   --body:"DM Sans",system-ui,-apple-system,"Segoe UI",Arial,sans-serif;
-  --shadow:0 3px 14px rgba(8,16,24,.55),0 1px 2px rgba(8,16,24,.45);
+  /* On snow the HUD is white on white. A wide soft shadow alone washes
+     out at this size, so it is a tight dark edge plus a broad halo. */
+  --shadow:0 1px 2px rgba(6,14,22,.85),0 2px 7px rgba(6,14,22,.6),0 0 26px rgba(6,14,22,.5);
 }
 [hidden]{display:none!important}
 html,body{height:100%}
@@ -62,6 +64,12 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 /* ---------- HUD ---------- */
 #hud{position:fixed;inset:0;pointer-events:none;z-index:5;color:var(--cream)}
 #hud .corner{position:absolute;display:flex;flex-direction:column;z-index:1}
+/* a soft scrim under each corner so the readouts hold up against bright snow */
+#hud .corner::before{content:"";position:absolute;inset:-40% -50%;z-index:-1;pointer-events:none}
+#hud .tl::before{background:radial-gradient(90% 90% at 12% 10%,rgba(6,14,22,.52),rgba(6,14,22,0) 72%)}
+#hud .tr::before{background:radial-gradient(90% 90% at 88% 10%,rgba(6,14,22,.52),rgba(6,14,22,0) 72%)}
+#hud .bl::before{background:radial-gradient(90% 90% at 12% 90%,rgba(6,14,22,.52),rgba(6,14,22,0) 72%)}
+#hud .br::before{background:radial-gradient(90% 90% at 88% 90%,rgba(6,14,22,.56),rgba(6,14,22,0) 72%)}
 #hud .tl{top:0;left:0;padding:calc(1.1rem + env(safe-area-inset-top,0px)) 1rem 0 calc(1.5rem + env(safe-area-inset-left,0px))}
 #hud .tr{top:0;right:0;align-items:flex-end;padding:calc(1rem + env(safe-area-inset-top,0px)) calc(1.3rem + env(safe-area-inset-right,0px)) 0 1rem}
 #hud .bl{bottom:0;left:0;padding:0 1rem calc(1.1rem + env(safe-area-inset-bottom,0px)) calc(1.5rem + env(safe-area-inset-left,0px))}
@@ -97,13 +105,16 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .stat{display:flex;flex-direction:column;align-items:flex-end;line-height:1}
 .stat .lab{font:italic 800 .66rem/1 var(--num);text-transform:uppercase;letter-spacing:.17em;
   text-shadow:var(--shadow);opacity:.95}
-.stat .big{font-family:var(--display);line-height:.88;text-shadow:var(--shadow)}
+/* .big is used outside .stat too (the speed readout lives in .speedline),
+   so this must not be scoped to .stat or that one loses its shadow and
+   goes white-on-white the moment you point the camera at open snow. */
+.big{font-family:var(--display);line-height:.88;text-shadow:var(--shadow)}
 #hud-score{font-size:clamp(1.9rem,4.4vw,3.1rem)}
 #hud-speed{font-size:clamp(2.6rem,7.2vw,4.9rem)}
 .unit{font:italic 800 .72rem/1 var(--num);letter-spacing:.1em;text-shadow:var(--shadow);
   margin-left:.22rem;margin-bottom:.42rem}
 .speedline{display:flex;align-items:flex-end}
-#hud-speedtrack{width:min(26vw,150px);height:3px;background:rgba(255,255,255,.3);margin-top:.5rem}
+#hud-speedtrack{width:min(26vw,150px);height:3px;background:rgba(6,14,22,.32);margin-top:.5rem;box-shadow:0 1px 3px rgba(6,14,22,.45)}
 #hud-speedbar{height:100%;width:0;background:var(--cream)}
 #hud-timer{font:italic 800 1.05rem/1 var(--num);letter-spacing:.06em;margin-top:.5rem;text-shadow:var(--shadow)}
 

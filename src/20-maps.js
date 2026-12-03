@@ -146,7 +146,7 @@
     moguls: 1.0,
     guides: { RIDGE, MID, LOW, BASE },
     trails: TRAILS, lifts: LIFTS, parks: PARKS, pois: POIS,
-    sky: 'overcast',
+    sky: 'bluebird',
   };
 
   /* ============================================================
@@ -256,6 +256,10 @@
     moguls: 0.1,
     groom: 1,
     sky: 'bluebird',
+    // a built park is a narrow corridor with walls on it: a low raking sun
+    // puts the whole thing in its own shadow, so this one gets the sun up
+    // and much nearer the fall line
+    rake: 62, elev: 38,
     spawn: { trailTop: true },
     course: YARD_COURSE,
   };
@@ -270,6 +274,7 @@
     treelineFt: 10900,
     moguls: 1.6,
     sky: 'storm',
+    rake: 112, elev: 26,
   };
 
   /* ============================================================

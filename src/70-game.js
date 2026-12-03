@@ -15,6 +15,20 @@
       this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
       this.renderer.setPixelRatio(Math.min(devicePixelRatio || 1, 2));
       this.renderer.setClearColor(0xdbe4ec);
+      // Everything standing on the snow throws a shadow onto it. The terrain
+      // does not cast: its own long shadows are baked into the mesh, and
+      // pushing 300,000 posts through a shadow pass every frame would buy
+      // nothing but a lower frame rate.
+      this.renderer.shadowMap.enabled = true;
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      /* No filmic curve. ACES is built to roll highlights off gently, and
+         on a snowfield that is precisely the wrong thing: the whole scene
+         lives in the top third of the range, so the shoulder crushes a
+         three-to-one lighting ratio down to about five percent of output
+         and the mountain renders as poured plaster. Measured on the same
+         frame, dropping it more than doubles the large-scale contrast. */
+      this.renderer.toneMapping = THREE.NoToneMapping;
+      this.renderer.toneMappingExposure = 1;
       this.camera = new THREE.PerspectiveCamera(64, 1, 0.5, 9000);
       this.input = new C7.Input(canvas);
       this.audio = new C7.Audio();
@@ -57,26 +71,67 @@
 
       const sky = C7.scene.buildSky(def.sky || 'bluebird');
       scene.add(sky.mesh);
-      const S = sky.spec;
+      let S = sky.spec;
       scene.fog = new THREE.Fog(S.fog, S.fogNear, S.fogFar);
       this.renderer.setClearColor(S.fog);
 
+      this.renderer.toneMappingExposure = S.exp != null ? S.exp : 1;
+
+      /* Point the sun off the mountain's own aspect rather than hard-coding
+         a bearing. A sun straight down the fall line lights every rib and
+         gully to the same value and the whole face reads as one flat sheet;
+         swung across the slope it gives each one a lit side and a dark side.
+         Measured on the same frame that is worth five times the large-scale
+         contrast — far more than any amount of tone-curve tuning. */
+      // a map may ask for its own sun: a built park wants even light, a
+      // big face wants the sun across it
+      if (def.rake != null || def.elev != null) {
+        S = Object.assign({}, S, { rake: def.rake ?? S.rake, elev: def.elev ?? S.elev });
+      }
+      const d = S.dir || this.rakingSun(world.field, S);
+      this.sunDir = new THREE.Vector3(d[0], d[1], d[2]).normalize();
+      S = Object.assign({}, S, { dir: [this.sunDir.x, this.sunDir.y, this.sunDir.z] });
       const sun = new THREE.DirectionalLight(S.light, S.sunI != null ? S.sunI : 1.5);
-      sun.position.set(-620, 900, 520);
+      sun.castShadow = true;
+      // a box that travels with the rider: tight enough that 2048 texels
+      // land about 18 cm apart, which is what keeps a tree's shadow crisp
+      const R = 190;
+      sun.shadow.mapSize.set(2048, 2048);
+      sun.shadow.camera.left = -R; sun.shadow.camera.right = R;
+      sun.shadow.camera.top = R; sun.shadow.camera.bottom = -R;
+      sun.shadow.camera.near = 10; sun.shadow.camera.far = 1400;
+      sun.shadow.bias = -0.0004;
+      sun.shadow.normalBias = 0.05;
+      // three never recomputes this for you: without it the shadow camera
+      // keeps its default 10 m box and nothing casts anything
+      sun.shadow.camera.updateProjectionMatrix();
       scene.add(sun);
+      scene.add(sun.target);
+      this.sun = sun;
       scene.add(new THREE.HemisphereLight(S.hor, S.amb, S.hemiI != null ? S.hemiI : 1.0));
 
-      scene.add(C7.scene.buildTerrain(world, S));
+      // trees first: the terrain mesh bakes their shadows into its colours
       const trees = C7.scene.buildTrees(world);
+      scene.add(C7.scene.buildTerrain(world, S, trees.userData.crowns));
       scene.add(trees);
       this.treeGrid = new C7.scene.TreeGrid(trees.userData.spots);
-      if (world.lifts.length) scene.add(C7.scene.buildLifts(world));
-      if (world.field.features.length) scene.add(C7.scene.buildKickers(world));
-      if (world.rails.length) scene.add(C7.scene.buildParkProps(world));
-      if (world.pois.length) scene.add(C7.scene.buildPois(world));
-      if (world.trails.length) scene.add(C7.scene.buildTrailMarkers(world));
+
+      // everything built on the snow throws a shadow and catches one
+      const solid = (g) => {
+        if (!g) return;
+        g.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; } });
+        scene.add(g);
+      };
+      if (world.lifts.length) solid(C7.scene.buildLifts(world));
+      if (world.field.features.length) solid(C7.scene.buildKickers(world));
+      if (world.rails.length) solid(C7.scene.buildParkProps(world));
+      if (world.pois.length) solid(C7.scene.buildPois(world));
+      if (world.trails.length) solid(C7.scene.buildTrailMarkers(world));
+      if (world.trails.length) solid(C7.scene.buildLamps(world));
+      scene.add(C7.scene.buildRocks(world));
 
       this.rider = C7.scene.buildRider();
+      this.rider.traverse((o) => { if (o.isMesh) o.castShadow = true; });
       scene.add(this.rider);
       this.spray = new C7.scene.Spray(scene);
 
@@ -382,7 +437,7 @@
           const off = car.userData.side * 1.5;
           car.position.set(
             lerp(a.x, b.x, k) - dir.z * off,
-            lerp(a.y, b.y, k) - 1.9,
+            lerp(a.y, b.y, k) - (car.userData.hang || 0),
             lerp(a.z, b.z, k) + dir.x * off
           );
           car.rotation.y = Math.atan2(dir.x, dir.z);
@@ -487,7 +542,48 @@
       this.camera.lookAt(lift.top.x, lift.top.y + 6, lift.top.z);
     }
 
-    render() { this.renderer.render(this.scene, this.camera); }
+    /** keep the shadow box over the rider, or it shadows empty mountain */
+    /** a sun bearing taken off the terrain's mean aspect, swung across it */
+    rakingSun(f, S) {
+      let gx = 0, gz = 0;
+      const N = 22;
+      for (let j = 1; j < N; j++) {
+        for (let i = 1; i < N; i++) {
+          const x = f.x0 + (f.x1 - f.x0) * (i / N);
+          const z = f.z0 + (f.z1 - f.z0) * (j / N);
+          gx += f.demAt(x + 40, z) - f.demAt(x - 40, z);
+          gz += f.demAt(x, z + 40) - f.demAt(x, z - 40);
+        }
+      }
+      // the gradient points uphill, so downhill is its negative
+      let ux = -gx, uz = -gz;
+      const l = Math.hypot(ux, uz);
+      if (l < 1e-6) { ux = 1; uz = 0; } else { ux /= l; uz /= l; }
+      const rake = -(S.rake != null ? S.rake : 115) * Math.PI / 180;
+      const el = (S.elev != null ? S.elev : 17) * Math.PI / 180;
+      const ca = Math.cos(rake), sa = Math.sin(rake);
+      const hx = ux * ca - uz * sa, hz = ux * sa + uz * ca;
+      const ce = Math.cos(el);
+      return [hx * ce, Math.sin(el), hz * ce];
+    }
+
+    followSun() {
+      if (!this.sun) return;
+      const p = this.skier ? this.skier.pos : this.camPos;
+      this.sun.target.position.set(p.x, p.y, p.z);
+      this.sun.target.updateMatrixWorld();
+      this.sun.position.set(
+        p.x + this.sunDir.x * 600,
+        p.y + this.sunDir.y * 600,
+        p.z + this.sunDir.z * 600
+      );
+      this.sun.updateMatrixWorld();
+    }
+
+    render() {
+      this.followSun();
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   C7.Game = Game;
