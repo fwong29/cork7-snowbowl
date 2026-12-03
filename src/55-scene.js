@@ -15,13 +15,13 @@
      shadow is lit by the sky, so it is blue, not grey. */
   const SKIES = {
     overcast: { top: 0x9db4c9, hor: 0xe4ecf4, sun: 0xffffff, fog: 0xdbe5ee, light: 0xfdfaf4, amb: 0xa8c0d6,
-                fogNear: 900, fogFar: 5200, sunI: 5.85, hemiI: 3.25, rake: 106, elev: 24, shade: 0x44618a, warm: 0xfff2dc },
+                fogNear: 3200, fogFar: 15000, sunI: 3.35, hemiI: 2.65, rake: 106, elev: 24, shade: 0x33558f, warm: 0xfff2dc },
     bluebird: { top: 0x2f6fb8, hor: 0xc6def2, sun: 0xfff8ec, fog: 0xc2d9ee, light: 0xfff7e8, amb: 0x8fb4da,
-                fogNear: 1200, fogFar: 7000, sunI: 9.80, hemiI: 2.65, rake: 115, elev: 17, shade: 0x33538c, warm: 0xffeec6 },
+                fogNear: 3800, fogFar: 17000, sunI: 5.60, hemiI: 2.15, rake: 115, elev: 17, shade: 0x204a8c, warm: 0xffeec6 },
     dusk:     { top: 0x141a42, hor: 0xd9906c, sun: 0xffd9a0, fog: 0x7d7390, light: 0xffc9a0, amb: 0x5a6494,
-                fogNear: 900, fogFar: 4600, sunI: 8.70, hemiI: 2.25, rake: 136, elev: 11, shade: 0x232a56, warm: 0xffcb9a },
+                fogNear: 2600, fogFar: 12000, sunI: 4.95, hemiI: 1.85, rake: 136, elev: 11, shade: 0x19255c, warm: 0xffcb9a },
     storm:    { top: 0x5c6773, hor: 0xc2ccd6, sun: 0xeef3f8, fog: 0xbcc7d2, light: 0xe8eff6, amb: 0xa6b4c2,
-                fogNear: 420, fogFar: 2600, sunI: 2.20, hemiI: 5.30, rake: 100, elev: 30, shade: 0x5c6b78, warm: 0xe4ebf2 },
+                fogNear: 700, fogFar: 4200, sunI: 1.30, hemiI: 4.30, rake: 100, elev: 30, shade: 0x4a5f75, warm: 0xe4ebf2 },
   };
 
   /* ------------- baked terrain light -------------
@@ -167,7 +167,7 @@
         let n = 0, tot = 0;
         for (let k = 0; k < oct.length; k++) { n += samp(k, u, v) * amp[k]; tot += amp[k]; }
         n /= tot;
-        const val = clamp(212 + (n - 0.5) * 104, 0, 255) | 0;
+        const val = clamp(226 + (n - 0.5) * 42, 0, 255) | 0;
         const o = (j * N + i) * 4;
         d[o] = val; d[o + 1] = val; d[o + 2] = Math.min(255, val + 6); d[o + 3] = 255;
       }
@@ -329,7 +329,7 @@
 
         tmp.copy(cSnow).lerp(cGroom, g);
         // scoured snow is brighter and harder; loaded snow sits duller
-        tmp.multiplyScalar(0.930 + 0.125 * drift * (1 - g));
+        tmp.multiplyScalar(0.962 + 0.055 * drift * (1 - g));
         // and the piste itself sits a touch proud of the snow around it
         if (g > 0.05) tmp.multiplyScalar(1 + 0.055 * g);
         // out of the sun, snow is lit by the sky alone, so it goes blue
@@ -388,7 +388,7 @@
 
     const tex = snowTexture();
     const mat = new THREE.MeshLambertMaterial({
-      vertexColors: true, map: tex, bumpMap: tex, bumpScale: 0.9,
+      vertexColors: true, map: tex, bumpMap: tex, bumpScale: 0.16,
     });
     const mesh = new THREE.Mesh(geo, mat);
     mesh.frustumCulled = false;

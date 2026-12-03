@@ -74,6 +74,7 @@
       let S = sky.spec;
       scene.fog = new THREE.Fog(S.fog, S.fogNear, S.fogFar);
       this.renderer.setClearColor(S.fog);
+      this.renderer.setClearColor(S.fog);
 
       this.renderer.toneMappingExposure = S.exp != null ? S.exp : 1;
 
