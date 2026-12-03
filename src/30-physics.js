@@ -27,6 +27,36 @@
   const PRESS_MIN = 0.25;
   const PRESS_COOLDOWN = 1.0;
   const PRESS_TURN_RATE = 3.4;    // rad/s, so about a half turn a second
+  /* carving: how far a hard edge can be laid over, and the tightest arc a
+     ski will actually hold before the edge washes out */
+  const MAX_LEAN = 56 * (Math.PI / 180);
+  /* What an edge will actually hold before it washes out, in g. A ski on
+     hard snow tops out around 1.3; asking for more does not give a tighter
+     arc, it gives a skid - which is the whole reason a skier can bleed
+     speed on demand. Without this cap a full-lean input asks for a 7 m
+     radius at 50 km/h, which is 2.8 g, and the model pays for the
+     impossible arc by deleting three quarters of your speed. */
+  const A_HOLD = 1.3 * 9.81;
+  const PIVOT_RATE = 2.2;         // rad/s, at a standstill only
+  const MAX_YAW = 2.6;            // rad/s, all a person can swing skis round
+  const EDGE_RATE = 3.6;          // how fast the edge rolls in, 1/s
+  const BRAKE_BASE = 5.2;         // m/s2 of plough at a crawl
+  const BRAKE_V = 0.23;           // and how much more per m/s of speed
+
+  /* Rodrigues: turn a vector about an axis. Used to curve the velocity
+     round the arc the edge is cutting, which is the one operation that
+     keeps a carve from eating the rider's momentum. */
+  function rotateAbout(v, k, ang) {
+    const c = Math.cos(ang), s2 = Math.sin(ang);
+    const kx = k.x, ky = k.y, kz = k.z;
+    const d = (kx * v.x + ky * v.y + kz * v.z) * (1 - c);
+    const cx = ky * v.z - kz * v.y;
+    const cy = kz * v.x - kx * v.z;
+    const cz = kx * v.y - ky * v.x;
+    v.set(v.x * c + cx * s2 + kx * d,
+          v.y * c + cy * s2 + ky * d,
+          v.z * c + cz * s2 + kz * d);
+  }
 
   class Skier {
     constructor(field) {
@@ -189,11 +219,49 @@
       this.butterStep(dt, input, spd, world);
 
       // --- steering -------------------------------------------------
-      const agility = lerp(3.4, 1.15, clamp(spd / 26, 0, 1));
-      // while pressed on one ski end, the carve input drives the pivot instead
-      const steer = this.pressing ? 0 : input.turn * agility * this.stance;
+      /* A carved turn is a circle the edge cuts into the hill, and its
+         radius is v^2 / (g tan lean) - so the rate you can swing the skis
+         round FALLS as you speed up. A flat turn rate does the opposite of
+         what skiing does, and it feeds back on itself: turning scrubs
+         speed, slowing lets you turn harder, which scrubs more, until you
+         are pirouetting on the spot. Measured, the old curve swung 191
+         deg/s on a 0 m radius and took 31 km/h down to 4 in three seconds,
+         which is most of what made this feel like driving a shopping
+         trolley rather than skiing.
+
+         Below a walking pace there is no carve at all - the skis just
+         pivot underfoot - so that gets its own term. */
+      /* On a keyboard the input is only ever fully on or fully off, so
+         without this every turn would be a full-lean turn and there would
+         be no such thing as a long easy arc. The edge rolls in over about
+         a third of a second instead, the way a real one does, which is
+         what gives a key press its range: tap for a drift, hold for the
+         full bite. A stick just drives it straight. */
+      this.edge = damp(this.edge, this.pressing ? 0 : input.turn, EDGE_RATE, dt);
+      const lean = clamp(Math.abs(this.edge), 0, 1);
+      const tanLean = Math.tan(lean * MAX_LEAN);
+      const aLat = Math.min(G * tanLean, A_HOLD);
+      const carveW = lean > 0.01 && spd > 0.5 ? Math.min(aLat / spd, MAX_YAW) : 0;
+      // at a walking pace there is no arc to cut; the skis just pivot, and
+      // a pivot is a skid, which is how you shed speed when it is slow
+      const pivotW = lerp(PIVOT_RATE, 0, clamp(spd / 7.5, 0, 1)) * lean;
+      const sgn = Math.sign(this.edge) * this.stance;
+      const steer = this.pressing ? 0 : sgn * (carveW + pivotW);
       this.heading += steer * dt;
-      this.edge = damp(this.edge, this.pressing ? 0 : input.turn, 11, dt);
+
+      /* And the velocity turns WITH the carve. This is the whole thing:
+         a centripetal force does no work, so an edge redirects momentum
+         rather than consuming it. The old model rotated the heading and
+         then let the grip term annihilate whatever sideways velocity that
+         produced, which is a momentum sink - measured, a hard carve cost
+         96% of your speed in two and a half seconds and the model fell
+         into a spiral, because going slower let you turn harder, which
+         cost more again. Only the carve rotates the velocity; the pivot
+         deliberately does not, so pivoting the skis across your line
+         still skids and still scrubs, which is what it should do. */
+      if (!this.pressing && carveW > 1e-4 && spd > 0.5) {
+        rotateAbout(v, n, sgn * carveW * dt);
+      }
 
       // --- forces along the slope ----------------------------------
       const gDotN = -G * n.y;
@@ -203,7 +271,7 @@
       let vF = v.dot(f), vR = v.dot(r);
 
       const braking = this.pressing ? 0 : input.brake;
-      const gripBase = lerp(9.5, 2.6, braking) * this.groundGrip;
+      const gripBase = lerp(7.4, 2.4, braking) * this.groundGrip;
       const grip = gripBase * lerp(0.72, 1.3, Math.abs(this.edge));
       const vRafter = vR * Math.exp(-grip * dt);
       const scrub = Math.abs(vR - vRafter);
@@ -213,10 +281,24 @@
 
       const tuck = this.pressing ? 0 : input.tuck;
       const aero = lerp(0.0105, 0.0047, tuck);
-      const snow = lerp(0.95, 0.55, tuck) + braking * 7.5 +
+      const snow = lerp(0.95, 0.55, tuck) +
         (1 - this.field.groomAt(this.pos.x, this.pos.z)) * 0.85 +
         (this.pressing ? 0.9 : 0);
-      const resist = (snow * 0.35 + aero * vF * vF) * dt;
+      /* A hockey stop throws the skis across the hill and the edges plough
+         snow, which is a far bigger force than any of the rolling drag
+         above - and it has to beat gravity outright or the brake does
+         nothing on a pitch. The old number gave 2.6 m/s2 against the 3.4
+         that a 20 degree slope pulls with, so holding the brake still
+         accelerated you: measured, 50 km/h down to 10 took thirty
+         seconds. It scales with speed because a faster skid moves more
+         snow. */
+      const brakeA = braking * (BRAKE_BASE + BRAKE_V * spd);
+      /* Turning costs speed - the edge has to push snow sideways to bend
+         the line - but it is a bite, not a brake. Most of what the old
+         model lost was not this at all: rotating the heading that fast
+         threw the velocity sideways where the grip term deleted it. */
+      const carveDrag = carveW * spd * 0.16 + scrub * 1.15;
+      const resist = (snow * 0.35 + aero * vF * vF + carveDrag + brakeA) * dt;
       vF -= Math.sign(vF) * Math.min(Math.abs(vF), resist);
       if (vF < 0 && !braking) vF = Math.max(vF, -4);
 
