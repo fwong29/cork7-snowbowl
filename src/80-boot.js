@@ -3,7 +3,7 @@
    ============================================================ */
 (function (C7) {
   const U = C7.util;
-  const DIFF_LABEL = { green: 'Easier', blue: 'More difficult', black: 'Most difficult', dblack: 'Expert' };
+  const DIFF_LABEL = { green: 'Easier', blue: 'More difficult', black: 'Most difficult', dblack: 'Expert', park: 'Terrain park' };
 
   function el(id) { return document.getElementById(id); }
 
@@ -107,7 +107,7 @@
         `<div><dt>${k}</dt><dd class="num">${v}</dd></div>`).join('');
 
       const runs = el('tm-runs');
-      const order = { green: 0, blue: 1, black: 2, dblack: 3 };
+      const order = { green: 0, blue: 1, black: 2, dblack: 3, park: 4 };
       const sorted = world.trails.slice().sort((a, b) =>
         (order[a.diff] - order[b.diff]) || a.name.localeCompare(b.name));
       runs.innerHTML = sorted.length

@@ -37,6 +37,9 @@
       this.grounded = true;
       this.crashed = false;
       this.crashTimer = 0;
+      this.pressDrift = 0;
+      this.sinceLand = 9;     // seconds since the skis last touched down
+      this.driftSeed = 0;    // the spin rate carried into a contact
 
       // body orientation while airborne
       this.spin = 0;                // accumulated yaw, radians (signed)
@@ -117,9 +120,15 @@
       this._grabTimers.MUTE = this._grabTimers.TAIL = this._grabTimers.JAPAN = 0;
     }
 
-    /** direction the skis point, flattened to the slope plane */
+    /**
+     * The direction the skis travel, flattened to the slope plane. Twin-tips
+     * are symmetric, so riding switch this is the heading reversed — without
+     * the stance factor, switch riding reads as sliding backwards and gets
+     * clamped to a crawl.
+     */
     skiFrame(n) {
-      const f = this._f.set(Math.sin(this.heading), 0, Math.cos(this.heading));
+      const f = this._f.set(Math.sin(this.heading) * this.stance, 0,
+        Math.cos(this.heading) * this.stance);
       f.addScaledVector(n, -f.dot(n)).normalize();
       const r = this._r.crossVectors(n, f).normalize();
       return { f, r };
@@ -174,6 +183,7 @@
       const v = this.vel;
       const spd = Math.hypot(v.x, v.z);
       this.onFeature = this.field.onFeature(this.pos.x, this.pos.z);
+      this.sinceLand += dt;
 
       // --- the butter press -----------------------------------------
       this.butterStep(dt, input, spd, world);
@@ -242,8 +252,12 @@
     butterStep(dt, input, spd, world) {
       if (this.pressing) {
         this.pressTime += dt;
-        this.pressTurn += input.turn * PRESS_TURN_RATE * dt * this.pressSide;
-        this.heading += input.turn * PRESS_TURN_RATE * dt * this.pressSide;
+        // the pivot is driven by the carve input, plus a little drift left
+        // over from whatever spin you carried into the contact
+        this.pressDrift = damp(this.pressDrift, 0, 2.4, dt);
+        const pivot = input.turn * PRESS_TURN_RATE * this.pressSide + this.pressDrift;
+        this.pressTurn += pivot * dt;
+        this.heading += pivot * dt;
         this.pressLean = damp(this.pressLean, this.pressSide, 9, dt);
         if (!input.butter || this.pressTime >= PRESS_MAX || spd < 1.4) {
           this.releasePress(world);
@@ -252,10 +266,19 @@
       }
       this.pressLean = damp(this.pressLean, 0, 8, dt);
       if (input.butter && this.pressCooldown <= 0 && spd > 2.2 && !this.onRail) {
+        // Coming straight out of the air, the press only loads if the ski end
+        // actually bit: too little impact and nothing happens, too much and
+        // the flex blows through and the press is gone.
+        if (this.sinceLand < 0.3) {
+          if (this.lastImpact < 0.6) return;
+          if (this.lastImpact > 14) { this.pressCooldown = PRESS_COOLDOWN; return; }
+        }
         this.pressing = true;
         this.pressSide = input.flip > 0.3 ? -1 : 1;   // K + S = tail
         this.pressTime = 0;
         this.pressTurn = 0;
+        this.pressDrift = this.sinceLand < 0.6
+          ? clamp(this.driftSeed * 0.22, -1.6, 1.6) : 0;
         if (world && world.onPressStart) world.onPressStart(this);
       }
     }
@@ -314,7 +337,11 @@
 
       // arms out on a chill air: everything turns at half speed
       const style = this.chilling ? 0.5 : 1;
-      const boost = this.popBoost * style;
+      // a grab pulls you in, so you come round faster. A chill air set at the
+      // lip keeps the arms out, and a grab does not speed that up.
+      const held = (input.grabShift ? 1 : 0) + (input.grabQ ? 1 : 0) + (input.grabE ? 1 : 0);
+      const tucked = this.chilling ? 1 : 1 + 0.16 * Math.min(2, held);
+      const boost = this.popBoost * style * tucked;
 
       const spinTarget = input.turn * 10.5 * boost;
       this.spinRate = damp(this.spinRate, spinTarget, input.turn ? 6.5 : 10.5, dt);
@@ -440,6 +467,8 @@
       this.grounded = true;
       this.stance = nowSwitch ? -1 : 1;
       if (nowSwitch) this.heading = Math.atan2(this.vel.x, this.vel.z) + Math.PI;
+      this.sinceLand = 0;
+      this.driftSeed = this.spinRate;
       this.clearAir();
 
       if (!survivable) {
@@ -514,14 +543,18 @@
       }
 
       const t = clamp(this.railT, 0, rail.length);
+      const ft2 = t / rail.length;
       this.pos.x = rail.a.x + d.x * t;
       this.pos.z = rail.a.z + d.z * t;
-      this.pos.y = lerp(rail.a.y, rail.b.y, t / rail.length) + rail.top;
+      // a down-rail or a kink has a different deck height at each end
+      this.pos.y = lerp(rail.a.y, rail.b.y, ft2) +
+        (rail.topB != null ? lerp(rail.top, rail.topB, ft2) : rail.top);
       this.vel.set(d.x * this.railSpeed * this.railDir, 0, d.z * this.railSpeed * this.railDir);
       this.speed = this.railSpeed;
 
       const ended = this.railT <= 0 || this.railT >= rail.length;
       if (ended || input.jump) {
+        const swivelRate = input.turn * 5.2;    // rotation continues off the end
         this.onRail = null;
         this.grounded = false;
         this.airTime = 0;
@@ -529,6 +562,7 @@
         this.offFeature = true;
         this.switchTakeoff = this.stance < 0;
         this.clearAir();
+        this.spinRate = swivelRate;
         this.vel.y = input.jump ? 4.4 : 2.6;
         if (world && world.onRailOff) {
           world.onRailOff(rail, { seconds: this.railTime, quarters: this.railQuarters }, this);

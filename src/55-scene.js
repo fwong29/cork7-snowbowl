@@ -84,6 +84,9 @@
     const col = new Float32Array(count * 3);
     const uvs = new Float32Array(count * 2);
     const treeline = ft(world.def.treelineFt ?? 11400);
+    // below this the cover thins out and the ground shows through; a built
+    // park is machine-made top to bottom, so it sets this out of the way
+    const dirtLine = ft(world.def.dirtFt ?? 8900);
 
     const cSnow = new THREE.Color(0xf1f5fa);     // off-piste, wind-worked
     const cGroom = new THREE.Color(0xfbfdff);   // freshly pisted corduroy
@@ -121,7 +124,7 @@
         const alpine = clamp((y - treeline) / 140, 0, 1);
         const bare = clamp((slope - 36 * DEG) / (16 * DEG), 0, 1) * (0.35 + 0.65 * alpine);
         if (bare > 0.001) tmp.lerp(cRock, bare * 0.85 * (1 - g));
-        if (y < ft(8900)) tmp.lerp(cDirt, clamp((ft(8900) - y) / 90, 0, 1) * 0.5);
+        if (y < dirtLine) tmp.lerp(cDirt, clamp((dirtLine - y) / 90, 0, 1) * 0.5);
 
         col[p] = tmp.r; col[p + 1] = tmp.g; col[p + 2] = tmp.b;
         p += 3;
@@ -158,6 +161,9 @@
   function buildTrees(world) {
     const f = world.field;
     const treeline = ft(world.def.treelineFt ?? 11400);
+    // below this the cover thins out and the ground shows through; a built
+    // park is machine-made top to bottom, so it sets this out of the way
+    const dirtLine = ft(world.def.dirtFt ?? 8900);
     const rng = U.makeRng(4242);
     const MAX = 16000;
 
@@ -375,10 +381,14 @@
     const f = world.field;
     const mat = new THREE.MeshLambertMaterial({ color: 0xfbfdff, map: snowTexture(), bumpMap: snowTexture(), bumpScale: 1.4 });
     (f.features || []).forEach((k) => {
-      const NU = 20, NV = 13;
-      const margin = 6;
+      // a pipe or a quarterpipe has a deck outside its stated width, and
+      // both need far more posts than a 14 m booter to read as smooth
+      const margin = k.kind === 'pipe' ? 7.5 : k.kind === 'qp' ? 5.5 : 6;
       const halfW = k.width * 0.5 + margin;
-      const u0 = -margin, u1 = k.len + margin * 0.6;
+      const tail = k.kind === 'jump' ? k.height * 10.5 : 0;
+      const NU = clamp(Math.round((k.len + tail + margin * 1.6) / 1.1), 20, 170);
+      const NV = clamp(Math.round((halfW * 2) / 1.1), 13, 120);
+      const u0 = -margin, u1 = k.len + tail + margin * 0.6;
       const pos = new Float32Array(NU * NV * 3);
       const uv = new Float32Array(NU * NV * 2);
       let p = 0;
@@ -421,23 +431,33 @@
     const legMat = new THREE.MeshLambertMaterial({ color: 0x4a5058 });
 
     world.rails.forEach((r) => {
-      const mid = r.a.clone().lerp(r.b, 0.5);
       const isBox = r.kind === 'box';
+      const topA = r.top, topB = r.topB != null ? r.topB : r.top;
+      // the two deck ends, each at its own height: a down-rail slopes
+      const A = new THREE.Vector3(r.a.x, r.a.y + topA, r.a.z);
+      const B = new THREE.Vector3(r.b.x, r.b.y + topB, r.b.z);
+      const span = A.distanceTo(B);
+      const mid = A.clone().lerp(B, 0.5);
+
       const geo = isBox
-        ? new THREE.BoxGeometry(r.width, 0.16, r.length)
-        : new THREE.CylinderGeometry(r.width * 0.5, r.width * 0.5, r.length, 8);
+        ? new THREE.BoxGeometry(r.width, 0.16, span)
+        : new THREE.CylinderGeometry(r.width * 0.5, r.width * 0.5, span, 8);
       const mesh = new THREE.Mesh(geo, isBox ? boxMat : railMat);
       if (!isBox) mesh.rotation.x = Math.PI / 2;
-      mesh.position.set(mid.x, mid.y + r.top, mid.z);
-      mesh.lookAt(r.b.x, mid.y + r.top, r.b.z);
+      mesh.position.copy(mid);
+      mesh.lookAt(B);                        // +Z of the geometry runs along the deck
       if (!isBox) mesh.rotateX(Math.PI / 2);
       g.add(mesh);
-      for (let k = 0; k <= 2; k++) {
-        const t = k / 2;
+
+      const legs = Math.max(2, Math.round(span / 3.5));
+      for (let k = 0; k <= legs; k++) {
+        const t = k / legs;
         const px = lerp(r.a.x, r.b.x, t), pz = lerp(r.a.z, r.b.z, t);
-        const py = lerp(r.a.y, r.b.y, t);
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, r.top, 5), legMat);
-        leg.position.set(px, py + r.top / 2, pz);
+        const ground = lerp(r.a.y, r.b.y, t);
+        const h = lerp(topA, topB, t);
+        if (h < 0.12) continue;
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, h, 5), legMat);
+        leg.position.set(px, ground + h / 2, pz);
         g.add(leg);
       }
     });

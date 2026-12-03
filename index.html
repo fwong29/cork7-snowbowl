@@ -66,6 +66,7 @@ button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 .d.blue{background:var(--pisteblue)}
 .d.black{background:#f2f2ee;transform:rotate(45deg)}
 .d.dblack{background:#f2f2ee;transform:rotate(45deg);box-shadow:.95em 0 0 #f2f2ee}
+.d.park{background:#f3932d;clip-path:polygon(50% 0,100% 100%,0 100%)}
 
 /* ---------- HUD ---------- */
 #hud{position:fixed;inset:0;pointer-events:none;z-index:5;color:var(--cream)}
@@ -935,16 +936,111 @@ C7.util = {
   /* ============================================================
      Procedural maps — same engine, synthetic heightfields.
      ============================================================ */
-  C7.maps.park = {
-    id: 'park',
-    name: 'The Proving Ground',
-    region: 'Private park lap',
-    blurb: 'A built jump line: three booters, a rail garden and a hip. No trees, no excuses.',
-    procedural: 'park',
-    stats: { baseFt: 8600, summitFt: 9400, vertFt: 800 },
+  /* ============================================================
+     The Yard — one lap, every park
+
+     Cork7 spreads its parks over eight separate maps. This is all of
+     them on one pitch: you drop in at the top and every zone comes at
+     you in order, so a single run touches a beginner line, two jump
+     lines, a rail garden, side hits, a pipe, a quarterpipe and a big
+     air. Nothing here is survey data — it is a built course, laid out
+     by the metre down a straight fall line.
+     ============================================================ */
+
+  /* Each zone sits a measured distance down the lap, and each feature a
+     measured distance into its zone, with `lane` offsetting it across the
+     fall line. `at` is metres from the drop-in. */
+  const YARD_COURSE = {
+    on: 'THE LAP',
+    halfW: 62,
+    zones: [
+
+      /* ---- BELLEVUE: the beginner park. Rollers to learn to pump,
+         ground rails, and a jump you cannot get hurt on. ---- */
+      { name: 'BELLEVUE', sizes: 'XS', at: 55, items: [
+        { kind: 'roller', at: 0, len: 17, width: 36, height: 1.4 },
+        { kind: 'roller', at: 36, len: 17, width: 36, height: 1.6 },
+        { kind: 'roller', at: 72, len: 17, width: 36, height: 1.8 },
+        { kind: 'box', at: 112, lane: -10, len: 9, width: 1.6, top: 0.3, label: 'Ground box' },
+        { kind: 'rail', at: 112, lane: 10, len: 9, top: 0.36, label: 'Ground bar' },
+        { kind: 'jump', at: 152, len: 9, width: 12, height: 1.7, label: 'XS' },
+      ] },
+
+      /* ---- BIRK: small jumps, close together, built to be lapped. ---- */
+      { name: 'BIRK', sizes: 'S', at: 300, items: [
+        { kind: 'jump', at: 0, len: 11, width: 13, height: 2.3, label: 'S' },
+        { kind: 'jump', at: 46, len: 11, width: 13, height: 2.5, label: 'S' },
+        { kind: 'jump', at: 94, len: 12, width: 13, height: 2.7, label: 'S' },
+        { kind: 'rail', at: 136, lane: 13, len: 11, top: 0.8, label: 'Flat bar' },
+        { kind: 'box', at: 136, lane: -13, len: 12, width: 1.8, top: 0.7, label: 'Flat box' },
+      ] },
+
+      /* ---- THE YARD: the rail garden. Three lanes of metal, with a
+         down bar, a kinked box and a down-flat-down. ---- */
+      { name: 'THE YARD', sizes: 'S–M', at: 530, items: [
+        { kind: 'rail', at: 0, lane: -14, len: 13, top: 1.35, topB: 0.35, label: 'Down bar' },
+        { kind: 'box', at: 0, lane: 0, len: 14, width: 2.2, top: 0.75, label: 'Wide box' },
+        { kind: 'rail', at: 0, lane: 14, len: 13, top: 0.95, label: 'Flat bar' },
+        { kind: 'box', at: 30, lane: -14, len: 8, width: 1.9, top: 1.15, label: 'Down-flat-down' },
+        { kind: 'box', at: 38, lane: -14, len: 7, width: 1.9, top: 0.7, topB: 0.7 },
+        { kind: 'box', at: 45, lane: -14, len: 8, width: 1.9, top: 0.7, topB: 1.15 },
+        { kind: 'rail', at: 32, lane: 2, len: 16, top: 1.5, topB: 0.6, label: 'Long down bar' },
+        { kind: 'rail', at: 34, lane: 17, len: 12, top: 1.1, topB: 1.1, label: 'Kink' },
+        { kind: 'jump', at: 76, lane: -12, len: 10, width: 11, height: 2.2, label: 'Transfer' },
+        { kind: 'box', at: 92, lane: 12, len: 13, width: 2.4, top: 1.0, label: 'Up box' },
+      ] },
+
+      /* ---- APEX: the main line. Medium, then large, then larger. ---- */
+      { name: 'APEX', sizes: 'M–L', at: 790, items: [
+        { kind: 'jump', at: 0, len: 15, width: 16, height: 3.4, label: 'M' },
+        { kind: 'jump', at: 66, len: 17, width: 17, height: 4.1, label: 'L' },
+        { kind: 'jump', at: 142, len: 19, width: 18, height: 4.8, label: 'L' },
+      ] },
+
+      /* ---- FOREST LINE: side hits. A spine, a hip and a pair of
+         rollers you can transfer between. ---- */
+      { name: 'FOREST LINE', sizes: 'M', at: 1035, items: [
+        { kind: 'spine', at: 0, lane: 0, len: 17, width: 15, height: 3.0, label: 'Spine' },
+        { kind: 'hip', at: 44, lane: -15, len: 13, width: 17, height: 3.4, side: 1, label: 'Hip' },
+        { kind: 'hip', at: 44, lane: 15, len: 13, width: 17, height: 3.4, side: -1, label: 'Hip' },
+        { kind: 'roller', at: 84, lane: 0, len: 15, width: 30, height: 2.1 },
+        { kind: 'roller', at: 114, lane: 0, len: 15, width: 30, height: 2.3 },
+      ] },
+
+      /* ---- ASPEN PIPE: a superpipe. 19 m wall to wall, 5.5 m walls,
+         130 m long, with decks either side. ---- */
+      { name: 'ASPEN PIPE', sizes: 'PIPE', at: 1240, items: [
+        { kind: 'pipe', at: 0, lane: 0, len: 130, width: 19, height: 5.5, trans: 5.0, label: 'Superpipe' },
+      ] },
+
+      /* ---- SHIRAKUMO: a quarterpipe at the bottom of a run-in, with a
+         box to transfer off. ---- */
+      { name: 'SHIRAKUMO', sizes: 'QP', at: 1445, items: [
+        { kind: 'box', at: 0, lane: -17, len: 15, width: 2.4, top: 0.9, label: 'Transfer box' },
+        { kind: 'qp', at: 36, lane: 0, len: 25, width: 24, height: 6.5, trans: 5.5, label: 'Quarterpipe' },
+      ] },
+
+      /* ---- BIG AIR: one jump, as big as it gets. ---- */
+      { name: 'BIG AIR', sizes: 'XL', at: 1600, items: [
+        { kind: 'jump', at: 0, len: 26, width: 21, height: 6.2, label: 'XL' },
+      ] },
+    ],
+  };
+
+  C7.maps.yard = {
+    id: 'yard',
+    name: 'The Yard',
+    region: 'Built course',
+    blurb: 'Every Cork7 park on one pitch: Bellevue, Birk, the rail garden, Apex, side hits, the pipe, a quarterpipe and big air. Drop in and just do tricks.',
+    procedural: 'yard',
+    stats: { baseFt: 7950, summitFt: 9450, vertFt: 1500 },
     treelineFt: 99999,
-    moguls: 0.15,
-    sky: 'dusk',
+    dirtFt: 0,            // machine-made cover, top to bottom
+    moguls: 0.1,
+    groom: 1,
+    sky: 'bluebird',
+    spawn: { trailTop: true },
+    course: YARD_COURSE,
   };
 
   C7.maps.spine = {
@@ -1052,7 +1148,7 @@ C7.util = {
     sky: 'bluebird',
   };
 
-  C7.MAP_ORDER = ['snowbowl', 'massif', 'park', 'spine'];
+  C7.MAP_ORDER = ['snowbowl', 'massif', 'yard', 'spine'];
 })(window.C7);
 
 /* ---- 30-physics.js ---- */
@@ -1095,6 +1191,9 @@ C7.util = {
       this.grounded = true;
       this.crashed = false;
       this.crashTimer = 0;
+      this.pressDrift = 0;
+      this.sinceLand = 9;     // seconds since the skis last touched down
+      this.driftSeed = 0;    // the spin rate carried into a contact
 
       // body orientation while airborne
       this.spin = 0;                // accumulated yaw, radians (signed)
@@ -1175,9 +1274,15 @@ C7.util = {
       this._grabTimers.MUTE = this._grabTimers.TAIL = this._grabTimers.JAPAN = 0;
     }
 
-    /** direction the skis point, flattened to the slope plane */
+    /**
+     * The direction the skis travel, flattened to the slope plane. Twin-tips
+     * are symmetric, so riding switch this is the heading reversed — without
+     * the stance factor, switch riding reads as sliding backwards and gets
+     * clamped to a crawl.
+     */
     skiFrame(n) {
-      const f = this._f.set(Math.sin(this.heading), 0, Math.cos(this.heading));
+      const f = this._f.set(Math.sin(this.heading) * this.stance, 0,
+        Math.cos(this.heading) * this.stance);
       f.addScaledVector(n, -f.dot(n)).normalize();
       const r = this._r.crossVectors(n, f).normalize();
       return { f, r };
@@ -1232,6 +1337,7 @@ C7.util = {
       const v = this.vel;
       const spd = Math.hypot(v.x, v.z);
       this.onFeature = this.field.onFeature(this.pos.x, this.pos.z);
+      this.sinceLand += dt;
 
       // --- the butter press -----------------------------------------
       this.butterStep(dt, input, spd, world);
@@ -1300,8 +1406,12 @@ C7.util = {
     butterStep(dt, input, spd, world) {
       if (this.pressing) {
         this.pressTime += dt;
-        this.pressTurn += input.turn * PRESS_TURN_RATE * dt * this.pressSide;
-        this.heading += input.turn * PRESS_TURN_RATE * dt * this.pressSide;
+        // the pivot is driven by the carve input, plus a little drift left
+        // over from whatever spin you carried into the contact
+        this.pressDrift = damp(this.pressDrift, 0, 2.4, dt);
+        const pivot = input.turn * PRESS_TURN_RATE * this.pressSide + this.pressDrift;
+        this.pressTurn += pivot * dt;
+        this.heading += pivot * dt;
         this.pressLean = damp(this.pressLean, this.pressSide, 9, dt);
         if (!input.butter || this.pressTime >= PRESS_MAX || spd < 1.4) {
           this.releasePress(world);
@@ -1310,10 +1420,19 @@ C7.util = {
       }
       this.pressLean = damp(this.pressLean, 0, 8, dt);
       if (input.butter && this.pressCooldown <= 0 && spd > 2.2 && !this.onRail) {
+        // Coming straight out of the air, the press only loads if the ski end
+        // actually bit: too little impact and nothing happens, too much and
+        // the flex blows through and the press is gone.
+        if (this.sinceLand < 0.3) {
+          if (this.lastImpact < 0.6) return;
+          if (this.lastImpact > 14) { this.pressCooldown = PRESS_COOLDOWN; return; }
+        }
         this.pressing = true;
         this.pressSide = input.flip > 0.3 ? -1 : 1;   // K + S = tail
         this.pressTime = 0;
         this.pressTurn = 0;
+        this.pressDrift = this.sinceLand < 0.6
+          ? clamp(this.driftSeed * 0.22, -1.6, 1.6) : 0;
         if (world && world.onPressStart) world.onPressStart(this);
       }
     }
@@ -1372,7 +1491,11 @@ C7.util = {
 
       // arms out on a chill air: everything turns at half speed
       const style = this.chilling ? 0.5 : 1;
-      const boost = this.popBoost * style;
+      // a grab pulls you in, so you come round faster. A chill air set at the
+      // lip keeps the arms out, and a grab does not speed that up.
+      const held = (input.grabShift ? 1 : 0) + (input.grabQ ? 1 : 0) + (input.grabE ? 1 : 0);
+      const tucked = this.chilling ? 1 : 1 + 0.16 * Math.min(2, held);
+      const boost = this.popBoost * style * tucked;
 
       const spinTarget = input.turn * 10.5 * boost;
       this.spinRate = damp(this.spinRate, spinTarget, input.turn ? 6.5 : 10.5, dt);
@@ -1498,6 +1621,8 @@ C7.util = {
       this.grounded = true;
       this.stance = nowSwitch ? -1 : 1;
       if (nowSwitch) this.heading = Math.atan2(this.vel.x, this.vel.z) + Math.PI;
+      this.sinceLand = 0;
+      this.driftSeed = this.spinRate;
       this.clearAir();
 
       if (!survivable) {
@@ -1572,14 +1697,18 @@ C7.util = {
       }
 
       const t = clamp(this.railT, 0, rail.length);
+      const ft2 = t / rail.length;
       this.pos.x = rail.a.x + d.x * t;
       this.pos.z = rail.a.z + d.z * t;
-      this.pos.y = lerp(rail.a.y, rail.b.y, t / rail.length) + rail.top;
+      // a down-rail or a kink has a different deck height at each end
+      this.pos.y = lerp(rail.a.y, rail.b.y, ft2) +
+        (rail.topB != null ? lerp(rail.top, rail.topB, ft2) : rail.top);
       this.vel.set(d.x * this.railSpeed * this.railDir, 0, d.z * this.railSpeed * this.railDir);
       this.speed = this.railSpeed;
 
       const ended = this.railT <= 0 || this.railT >= rail.length;
       if (ended || input.jump) {
+        const swivelRate = input.turn * 5.2;    // rotation continues off the end
         this.onRail = null;
         this.grounded = false;
         this.airTime = 0;
@@ -1587,6 +1716,7 @@ C7.util = {
         this.offFeature = true;
         this.switchTakeoff = this.stance < 0;
         this.clearAir();
+        this.spinRate = swivelRate;
         this.vel.y = input.jump ? 4.4 : 2.6;
         if (world && world.onRailOff) {
           world.onRailOff(rail, { seconds: this.railTime, quarters: this.railQuarters }, this);
@@ -1996,13 +2126,61 @@ C7.util = {
   const U = C7.util;
   const { clamp, lerp, smoothstep, ft, toFt, DEG } = U;
 
-  const DIFF_COLOR = { green: 0x3fae5a, blue: 0x3f86d6, black: 0x1b1b22, dblack: 0x1b1b22 };
+  const DIFF_COLOR = { green: 0x3fae5a, blue: 0x3f86d6, black: 0x1b1b22, dblack: 0x1b1b22, park: 0xf3932d };
 
-  /* ---------- terrain features (kickers) live inside the heightfield ---------- */
+  /* ---------- terrain features live inside the heightfield ----------
+     Everything shaped out of snow - kickers, hips, spines, quarterpipes
+     and the halfpipe - is a function added on top of the DEM. The physics
+     and the render mesh both read it through heightAt, so a shape only has
+     to be written once and it is solid to ride and visible to look at.
+
+     Local frame per feature: u runs along it from 0 to len, v runs across,
+     zero on the centreline.
+     ============================================================ */
   function applyFeatures(field) {
     const feats = field.features || [];
     if (!feats.length) return;
     const baseHeightAt = field.heightAt.bind(field);
+
+    /**
+     * Across a built feature: a flat deck through the middle that tapers at
+     * the edges. A plain cosine makes every jump a cone; a park kicker has a
+     * take-off you can land across.
+     */
+    function across(v, hw) {
+      const a = Math.abs(v) / hw;
+      return 1 - smoothstep(clamp((a - 0.58) / 0.42, 0, 1));
+    }
+
+    /** a kicker: mellow at the base, steepest at the lip, then a kick */
+    function kicker(f, t, v, hw) {
+      // normalised so the lip stands exactly f.height above the snow
+      const profile = Math.pow(t, 1.7) *
+        (1 + 0.26 * smoothstep(clamp((t - 0.74) / 0.26, 0, 1))) / 1.26;
+      return f.height * profile * across(v, hw);
+    }
+
+    /** how far past the coping the deck runs before it melts into the hill */
+    const DECK = 6;
+    /** a jump's table: the gap you fly over, from lip to knuckle */
+    const table = (f) => (f.table != null ? f.table : f.height * 3.2);
+    /** how high the knuckle stands above the natural snow */
+    const knuckleH = (f) => f.height + (f.slope || 0) * table(f);
+    /** the landing ramp, long enough to sit about 17 deg steeper than the hill */
+    const landing = (f) => (f.land != null ? f.land : knuckleH(f) / 0.30);
+
+    /** a transition wall: flat floor, circular transition, coping, deck */
+    function wall(dist, flat, trans, height) {
+      if (dist <= flat) return 0;
+      const t = clamp((dist - flat) / trans, 0, 1);
+      // quarter circle, so the wall gets steeper the higher you ride it
+      if (t < 1) return height * (1 - Math.sqrt(Math.max(0, 1 - t * t)));
+      // a short vert above the transition, then the deck falls away
+      const past = dist - flat - trans;
+      return height * (1 + 0.09 * smoothstep(clamp(past / 0.7, 0, 1))) *
+        (1 - smoothstep(clamp((past - 1.6) / (DECK - 1.6), 0, 1)));
+    }
+
     field.featureHeight = function (x, z) {
       let add = 0;
       for (let i = 0; i < feats.length; i++) {
@@ -2011,16 +2189,72 @@ C7.util = {
         if (dx * dx + dz * dz > f.r2) continue;
         const u = dx * f.dx + dz * f.dz;
         const v = dx * -f.dz + dz * f.dx;
-        if (u < 0 || u > f.len) continue;
+        // a jump keeps going past its lip: the landing is built too
+        const tail = f.kind === 'jump' || f.kind === undefined
+          ? table(f) + landing(f) : 0;
+        if (u < 0 || u > f.len + tail) continue;
         const hw = f.width * 0.5;
-        if (Math.abs(v) > hw) continue;
-        const t = u / f.len;
-        // ramp rises to the lip, then the lip kicks up a touch
-        // a real kicker is concave: mellow at the base, steepest at the lip
-        const tc = clamp(t, 0, 1);
-        const profile = Math.pow(tc, 1.7) * (1 + 0.26 * smoothstep(clamp((tc - 0.74) / 0.26, 0, 1)));
-        const lat = Math.cos((v / hw) * Math.PI * 0.5);
-        add += f.height * profile * lat * lat;
+        const t = clamp(u / f.len, 0, 1);
+
+        switch (f.kind) {
+          case 'pipe': {
+            // A halfpipe: a flat floor, a wall up each side, and a deck on
+            // top of each wall that tapers back into the hill. The walls
+            // ease in over the first few metres so you can drop in.
+            const av = Math.abs(v);
+            if (av > hw + DECK) break;
+            const ramp = smoothstep(clamp(u / 16, 0, 1)) * smoothstep(clamp((f.len - u) / 14, 0, 1));
+            add += wall(av, hw - f.trans, f.trans, f.height) * ramp;
+            break;
+          }
+          case 'qp': {
+            // A quarterpipe: one wall across the end of the run-in, with a
+            // deck behind it. Ride at it and go up.
+            const av = Math.abs(v);
+            if (av > hw + 4) break;
+            const lat = 1 - smoothstep(clamp((av - hw) / 4, 0, 1));
+            add += wall(u, f.len - f.trans - DECK, f.trans, f.height) * lat;
+            break;
+          }
+          case 'hip': {
+            // A hip: a kicker whose landing falls away to one side, so the
+            // natural trick is a spin out over the corner.
+            if (Math.abs(v) > hw) break;
+            const side = clamp((v * f.side) / hw, -1, 1);
+            // the landing falls away on the open side, and the take-off edge
+            // is cut back to match
+            const lat = Math.cos(side * Math.PI * 0.5);
+            const cut = clamp(0.55 + 0.45 * side, 0, 1);
+            add += kicker(f, clamp(t / cut, 0, 1), 0, 1) * lat * lat;
+            break;
+          }
+          case 'spine': {
+            // A spine: two kickers back to back with a ridge between them.
+            if (Math.abs(v) > hw) break;
+            const ridge = 1 - Math.abs(2 * t - 1);
+            add += f.height * Math.pow(ridge, 0.75) * across(v, hw);
+            break;
+          }
+          case 'roller': {
+            // A roller: a smooth bump to pump or pop off.
+            if (Math.abs(v) > hw) break;
+            add += f.height * Math.sin(t * Math.PI) * across(v, hw);
+            break;
+          }
+          default: {              // 'jump'
+            if (Math.abs(v) > hw) break;
+            if (u <= f.len) { add += kicker(f, t, v, hw); break; }
+            // A tabletop. Past the lip the deck runs level, so the snow
+            // holds its height while the hill falls away under it — that is
+            // the gap. At the far edge, the knuckle, the landing drops away
+            // steeper than the hill and eases back into it.
+            const lat = across(v, hw);
+            const d = u - f.len, tab = table(f);
+            if (d <= tab) { add += (f.height + (f.slope || 0) * d) * lat; break; }
+            const q = clamp((d - tab) / landing(f), 0, 1);
+            add += knuckleH(f) * Math.pow(1 - q, 1.4) * lat;
+          }
+        }
       }
       return add;
     };
@@ -2187,8 +2421,10 @@ C7.util = {
             const len = lerp(11, 19, big), h = lerp(2.2, 4.4, big);
             const f = {
               x: a.x, z: a.z, dx, dz, len, width: lerp(9, 15, big), height: h,
-              r2: (len + 16) * (len + 16), kind: 'jump',
+              r2: (len + h * 10.5 + 18) * (len + h * 10.5 + 18), kind: 'jump',
             };
+            const bx = a.x + dx * len, bz = a.z + dz * len;
+            f.slope = (field.demAt(bx, bz) - field.demAt(bx + dx * 24, bz + dz * 24)) / 24;
             field.features.push(f);
             park.features.push(f);
             cursor += Math.round(lerp(5, 8, big));
@@ -2209,6 +2445,110 @@ C7.util = {
         out.parks.push(park);
       });
     }
+
+    /* ---- 4b. a built course: zones of features laid out by metre ----
+       A park map hands us a list of zones, each a run of items placed at a
+       distance down the trail and an offset across it. Unlike the resort
+       parks, which drop a few features onto a piste, this positions every
+       obstacle exactly, so a jump line actually lines up and a pipe runs
+       straight. ---------------------------------------------------- */
+    if (mapDef.course && !out.trails.some((t) => t.name === mapDef.course.on)) {
+      // A built park has no surveyed piste. Lay a straight centreline down
+      // the pitch, from the high edge of the grid to the low one, so a jump
+      // line placed by the metre actually runs dead straight.
+      const xMid = (field.x0 + field.x1) / 2;
+      const inset = (field.z1 - field.z0) * 0.02;
+      const A = { x: xMid, z: field.z0 + inset };
+      const B = { x: xMid, z: field.z1 - inset };
+      const top = field.demAt(A.x, A.z) >= field.demAt(B.x, B.z) ? A : B;
+      const bot = top === A ? B : A;
+      const pts = [];
+      const N = 72;
+      for (let i = 0; i <= N; i++) {
+        const x = lerp(top.x, bot.x, i / N), z = lerp(top.z, bot.z, i / N);
+        pts.push(new THREE.Vector3(x, field.demAt(x, z), z));
+      }
+      const halfW = mapDef.course.halfW || 52;
+      out.trails.push({ id: out.trails.length, name: mapDef.course.on, diff: 'park', pts, halfW });
+      field.stampTrail(pts, halfW, out.trails.length - 1, 1);
+    }
+
+    if (mapDef.course) {
+      const trail = out.trails.find((t) => t.name === mapDef.course.on) || out.trails[0];
+      if (trail) {
+        // arc length along the trail polyline, so distances are real metres
+        const pts = trail.pts;
+        const cum = [0];
+        for (let i = 1; i < pts.length; i++) {
+          cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].z - pts[i - 1].z));
+        }
+        const total = cum[cum.length - 1];
+        const walk = (m) => {
+          const d = clamp(m, 0, total);
+          let i = 1;
+          while (i < cum.length - 1 && cum[i] < d) i++;
+          const t = (d - cum[i - 1]) / Math.max(1e-6, cum[i] - cum[i - 1]);
+          const a = pts[i - 1], b = pts[i];
+          let dx = b.x - a.x, dz = b.z - a.z;
+          const l = Math.hypot(dx, dz) || 1; dx /= l; dz /= l;
+          return { x: lerp(a.x, b.x, t), z: lerp(a.z, b.z, t), dx, dz };
+        };
+
+        mapDef.course.zones.forEach((zone) => {
+          const items = [];
+          zone.items.forEach((it) => {
+            const at = walk(zone.at + (it.at || 0));
+            // lane offsets sit across the fall line
+            const lane = it.lane || 0;
+            const x = at.x - at.dz * lane, z = at.z + at.dx * lane;
+            const dx = at.dx, dz = at.dz;
+
+            if (it.kind === 'rail' || it.kind === 'box') {
+              const len = it.len || 10;
+              const ay = field.demAt(x, z);
+              const bx = x + dx * len, bz = z + dz * len;
+              const rail = {
+                kind: it.kind,
+                a: new THREE.Vector3(x, ay, z),
+                b: new THREE.Vector3(bx, field.demAt(bx, bz), bz),
+                dir: { x: dx, z: dz }, length: len,
+                top: it.top != null ? it.top : (it.kind === 'box' ? 0.62 : 0.86),
+                topB: it.topB,
+                width: it.width != null ? it.width : (it.kind === 'box' ? 1.2 : 0.22),
+                label: it.label || null,
+              };
+              out.rails.push(rail);
+              items.push(rail);
+              return;
+            }
+
+            const len = it.len || 14;
+            const f = {
+              kind: it.kind, x, z, dx, dz, len,
+              width: it.width || 12,
+              height: it.height || 3,
+              trans: it.trans || 3.4,
+              side: it.side || 1,
+              label: it.label || null,
+              r2: 0,
+            };
+            // the cull radius has to cover the whole footprint, walls included
+            if (f.kind === 'jump') {
+              // the downhill gradient at the lip, so the table runs level
+              const bx = x + dx * f.len, bz = z + dz * f.len;
+              f.slope = (field.demAt(bx, bz) - field.demAt(bx + dx * 24, bz + dz * 24)) / 24;
+            }
+            const tail = f.kind === 'jump' ? f.height * 10.5 : 0;
+            const reach = Math.max(f.len + tail, f.width * 0.5 + f.trans + 10) + 18;
+            f.r2 = reach * reach;
+            field.features.push(f);
+            items.push(f);
+          });
+          out.parks.push({ name: zone.name, sizes: zone.sizes || '', features: items });
+        });
+      }
+    }
+
     applyFeatures(field);
 
     /* ---- 5. points of interest ---- */
@@ -2224,19 +2564,47 @@ C7.util = {
 
   /* ---------- procedural heightfields for the non-real maps ---------- */
   function buildProcedural(mapDef) {
-    const NX = 170, NZ = 170, CELL = 26;
+    const yard = mapDef.procedural === 'yard';
+    // the park is long and narrow, and its posts are close enough together
+    // to hold a halfpipe wall
+    const NX = yard ? 70 : 170, NZ = yard ? 215 : 170, CELL = yard ? 9 : 26;
     const proj = U.makeProjection(35.33, -111.70);
     const elev = new Float32Array(NX * NZ);
     const baseM = ft(mapDef.stats.baseFt);
     const topM = ft(mapDef.stats.summitFt);
-    const rng = U.makeRng(mapDef.id === 'park' ? 20260 : 77311);
+    const rng = U.makeRng(mapDef.procedural === 'park' ? 20260 : yard ? 31405 : 77311);
     const sx = rng() * 1000, sz = rng() * 1000;
+
+    // The yard's fall line is built, not found: integrate a pitch profile
+    // down the hill — a flat drop-in pad, a long consistent park pitch with
+    // a little undulation, then a flat runout — and scale it to the stats.
+    let yardRow = null;
+    if (yard) {
+      yardRow = new Float32Array(NZ);
+      const drop = new Float32Array(NZ);
+      let acc = 0;
+      for (let r = 0; r < NZ; r++) {
+        drop[r] = acc;
+        const v = r / (NZ - 1);
+        const deg = v > 0.93 ? 3.5 : 15.5 - 2.2 * Math.sin(v * Math.PI * 2);
+        acc += Math.tan(deg * DEG);
+      }
+      for (let r = 0; r < NZ; r++) yardRow[r] = lerp(topM, baseM, drop[r] / acc);
+    }
 
     for (let r = 0; r < NZ; r++) {
       for (let c = 0; c < NX; c++) {
         const u = c / (NX - 1), v = r / (NZ - 1);
         let h;
-        if (mapDef.id === 'park') {
+        if (yard) {
+          h = yardRow[r];
+          // A corridor: 60-odd metres of flat park either side of the
+          // centreline, then treed valley walls that close it in.
+          const m = Math.abs(u - 0.5) * (NX - 1) * CELL;
+          const g = Math.max(0, m - 62) / 120;
+          h += 140 * (1 - Math.exp(-g * g * 0.9));
+          h += C7.vnoise(c * 0.05 + sx, r * 0.05 + sz, 11) * 0.5;
+        } else if (mapDef.procedural === 'park') {
           // a long, consistent pitch with gentle side walls
           h = lerp(topM, baseM, smoothstep(clamp(v * 1.04, 0, 1)));
           const across = (u - 0.5) * 2;
@@ -2355,6 +2723,9 @@ C7.util = {
     const col = new Float32Array(count * 3);
     const uvs = new Float32Array(count * 2);
     const treeline = ft(world.def.treelineFt ?? 11400);
+    // below this the cover thins out and the ground shows through; a built
+    // park is machine-made top to bottom, so it sets this out of the way
+    const dirtLine = ft(world.def.dirtFt ?? 8900);
 
     const cSnow = new THREE.Color(0xf1f5fa);     // off-piste, wind-worked
     const cGroom = new THREE.Color(0xfbfdff);   // freshly pisted corduroy
@@ -2392,7 +2763,7 @@ C7.util = {
         const alpine = clamp((y - treeline) / 140, 0, 1);
         const bare = clamp((slope - 36 * DEG) / (16 * DEG), 0, 1) * (0.35 + 0.65 * alpine);
         if (bare > 0.001) tmp.lerp(cRock, bare * 0.85 * (1 - g));
-        if (y < ft(8900)) tmp.lerp(cDirt, clamp((ft(8900) - y) / 90, 0, 1) * 0.5);
+        if (y < dirtLine) tmp.lerp(cDirt, clamp((dirtLine - y) / 90, 0, 1) * 0.5);
 
         col[p] = tmp.r; col[p + 1] = tmp.g; col[p + 2] = tmp.b;
         p += 3;
@@ -2429,6 +2800,9 @@ C7.util = {
   function buildTrees(world) {
     const f = world.field;
     const treeline = ft(world.def.treelineFt ?? 11400);
+    // below this the cover thins out and the ground shows through; a built
+    // park is machine-made top to bottom, so it sets this out of the way
+    const dirtLine = ft(world.def.dirtFt ?? 8900);
     const rng = U.makeRng(4242);
     const MAX = 16000;
 
@@ -2646,10 +3020,14 @@ C7.util = {
     const f = world.field;
     const mat = new THREE.MeshLambertMaterial({ color: 0xfbfdff, map: snowTexture(), bumpMap: snowTexture(), bumpScale: 1.4 });
     (f.features || []).forEach((k) => {
-      const NU = 20, NV = 13;
-      const margin = 6;
+      // a pipe or a quarterpipe has a deck outside its stated width, and
+      // both need far more posts than a 14 m booter to read as smooth
+      const margin = k.kind === 'pipe' ? 7.5 : k.kind === 'qp' ? 5.5 : 6;
       const halfW = k.width * 0.5 + margin;
-      const u0 = -margin, u1 = k.len + margin * 0.6;
+      const tail = k.kind === 'jump' ? k.height * 10.5 : 0;
+      const NU = clamp(Math.round((k.len + tail + margin * 1.6) / 1.1), 20, 170);
+      const NV = clamp(Math.round((halfW * 2) / 1.1), 13, 120);
+      const u0 = -margin, u1 = k.len + tail + margin * 0.6;
       const pos = new Float32Array(NU * NV * 3);
       const uv = new Float32Array(NU * NV * 2);
       let p = 0;
@@ -2692,23 +3070,33 @@ C7.util = {
     const legMat = new THREE.MeshLambertMaterial({ color: 0x4a5058 });
 
     world.rails.forEach((r) => {
-      const mid = r.a.clone().lerp(r.b, 0.5);
       const isBox = r.kind === 'box';
+      const topA = r.top, topB = r.topB != null ? r.topB : r.top;
+      // the two deck ends, each at its own height: a down-rail slopes
+      const A = new THREE.Vector3(r.a.x, r.a.y + topA, r.a.z);
+      const B = new THREE.Vector3(r.b.x, r.b.y + topB, r.b.z);
+      const span = A.distanceTo(B);
+      const mid = A.clone().lerp(B, 0.5);
+
       const geo = isBox
-        ? new THREE.BoxGeometry(r.width, 0.16, r.length)
-        : new THREE.CylinderGeometry(r.width * 0.5, r.width * 0.5, r.length, 8);
+        ? new THREE.BoxGeometry(r.width, 0.16, span)
+        : new THREE.CylinderGeometry(r.width * 0.5, r.width * 0.5, span, 8);
       const mesh = new THREE.Mesh(geo, isBox ? boxMat : railMat);
       if (!isBox) mesh.rotation.x = Math.PI / 2;
-      mesh.position.set(mid.x, mid.y + r.top, mid.z);
-      mesh.lookAt(r.b.x, mid.y + r.top, r.b.z);
+      mesh.position.copy(mid);
+      mesh.lookAt(B);                        // +Z of the geometry runs along the deck
       if (!isBox) mesh.rotateX(Math.PI / 2);
       g.add(mesh);
-      for (let k = 0; k <= 2; k++) {
-        const t = k / 2;
+
+      const legs = Math.max(2, Math.round(span / 3.5));
+      for (let k = 0; k <= legs; k++) {
+        const t = k / legs;
         const px = lerp(r.a.x, r.b.x, t), pz = lerp(r.a.z, r.b.z, t);
-        const py = lerp(r.a.y, r.b.y, t);
-        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, r.top, 5), legMat);
-        leg.position.set(px, py + r.top / 2, pz);
+        const ground = lerp(r.a.y, r.b.y, t);
+        const h = lerp(topA, topB, t);
+        if (h < 0.12) continue;
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.07, h, 5), legMat);
+        leg.position.set(px, ground + h / 2, pz);
         g.add(leg);
       }
     });
@@ -3027,7 +3415,12 @@ C7.util = {
       }
 
       const t = this.touch;
-      this.turn = clamp(turn + t.turn, -1, 1);
+      // Carve sign. Every source above reports +1 for "right" — D, the right
+      // half of the stick, the right touch pad. The heading convention runs
+      // the other way, so the axis is flipped once, here, rather than at each
+      // of the places that spin the rider; that keeps the carve, the air
+      // spin, the butter pivot and the body lean all turning together.
+      this.turn = -clamp(turn + t.turn, -1, 1);
       this.flip = clamp(flip + t.flip, -1, 1);
       this.roll = clamp(roll + t.roll, -1, 1);
       this.tuck = this.flip < -0.3 ? 1 : 0;
@@ -3387,6 +3780,19 @@ C7.util = {
         this.camPos.set(p.x, this.skier.pos.y + 10, p.z + 14);
         return;
       }
+      // a built park starts at the top of its own centreline
+      if (!lift && sp.trailTop && w.trails.length) {
+        const pts = w.trails[0].pts;
+        const a = pts[0], b = pts[1] || pts[0];
+        const h = Math.atan2(b.x - a.x, b.z - a.z);
+        this.skier.reset(a.x, a.z, h);
+        this.lastLift = null;
+        this.book.close(null);
+        this.runStart = this.clock;
+        this.runTop = this.skier.pos.y;
+        this.camPos.set(a.x, this.skier.pos.y + 10, a.z + 14);
+        return;
+      }
       const L = lift || this.homeLift();
       let x, z, heading;
       if (L) {
@@ -3598,7 +4004,9 @@ C7.util = {
         if (t < -0.5 || t > r.length + 0.5) continue;
         const lat = Math.abs(dx * -r.dir.z + dz * r.dir.x);
         if (lat > r.width * 0.5 + 0.55) continue;
-        const railY = lerp(r.a.y, r.b.y, clamp(t / r.length, 0, 1)) + r.top;
+        const ft2 = clamp(t / r.length, 0, 1);
+        const railY = lerp(r.a.y, r.b.y, ft2) +
+          (r.topB != null ? lerp(r.top, r.topB, ft2) : r.top);
         if (p.y > railY - 0.35 && p.y < railY + 1.1 && sk.vel.y <= 1.0) {
           sk.pos.y = railY;
           sk.enterRail(r, this.callbacks());
@@ -3751,7 +4159,7 @@ C7.util = {
    ============================================================ */
 (function (C7) {
   const U = C7.util;
-  const DIFF_LABEL = { green: 'Easier', blue: 'More difficult', black: 'Most difficult', dblack: 'Expert' };
+  const DIFF_LABEL = { green: 'Easier', blue: 'More difficult', black: 'Most difficult', dblack: 'Expert', park: 'Terrain park' };
 
   function el(id) { return document.getElementById(id); }
 
@@ -3855,7 +4263,7 @@ C7.util = {
         `<div><dt>${k}</dt><dd class="num">${v}</dd></div>`).join('');
 
       const runs = el('tm-runs');
-      const order = { green: 0, blue: 1, black: 2, dblack: 3 };
+      const order = { green: 0, blue: 1, black: 2, dblack: 3, park: 4 };
       const sorted = world.trails.slice().sort((a, b) =>
         (order[a.diff] - order[b.diff]) || a.name.localeCompare(b.name));
       runs.innerHTML = sorted.length

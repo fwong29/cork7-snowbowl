@@ -130,7 +130,12 @@
       }
 
       const t = this.touch;
-      this.turn = clamp(turn + t.turn, -1, 1);
+      // Carve sign. Every source above reports +1 for "right" — D, the right
+      // half of the stick, the right touch pad. The heading convention runs
+      // the other way, so the axis is flipped once, here, rather than at each
+      // of the places that spin the rider; that keeps the carve, the air
+      // spin, the butter pivot and the body lean all turning together.
+      this.turn = -clamp(turn + t.turn, -1, 1);
       this.flip = clamp(flip + t.flip, -1, 1);
       this.roll = clamp(roll + t.roll, -1, 1);
       this.tuck = this.flip < -0.3 ? 1 : 0;

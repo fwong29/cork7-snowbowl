@@ -37,8 +37,15 @@ at half speed with the arms out.
 
 **The butter.** `K` bites the ski tip (`K`+`S` the tail), `A`/`D` drives the
 pivot, and the press is live for up to 1.5 s — let go early to rebound off the
-flex. There is a one-second cooldown and you cannot butter on a rail. Arrow keys
-mirror `W`, `J` and `L`; gamepad and touch both work.
+flex. There is a one-second cooldown and you cannot butter on a rail. Coming
+straight out of the air the ski end has to actually bite: too little impact and
+nothing loads, too much and the flex blows through. Whatever spin you carried
+into the contact drifts the pivot a little further.
+
+**Holding a grab pulls you in**, so the rotation speeds up — unless you set a
+chill air at the lip, where the arms stay out and a grab does not help. On a
+rail `A`/`D` swivels and `Space` pops off, and the rotation carries on off the
+end. Arrow keys mirror `W`, `J` and `L`; gamepad and touch both work.
 
 ## How accurate is the mountain?
 
@@ -102,13 +109,36 @@ for Snowbowl's lifts and pistes, which would upgrade run placement from
 "faithful to the trail map" to "exact"; it was unreachable from the build
 environment. That is the one remaining gap.
 
+### The Yard
+
+Cork7 spreads its parks over eight maps. `The Yard` puts all of them on one
+pitch, so a single run touches every kind of feature in order. It is not survey
+data — it is a built course, laid out by the metre down a straight fall line:
+1.85 km long, 1,500 ft of vertical, a consistent 13–18 deg, walled in by trees.
+
+| Zone | What is in it |
+|---|---|
+| **Bellevue** | Three rollers to learn to pump, two ground rails, one XS jump |
+| **Birk** | Three small booters back to back, a flat bar and a flat box |
+| **The Yard** | The rail garden: a down bar, a down-flat-down, a kink, a long down bar, wide and up boxes, a transfer jump |
+| **Apex** | The main line — M, L, L |
+| **Forest Line** | A spine, two hips facing out, and a pair of rollers to transfer between |
+| **Aspen Pipe** | A superpipe: 19 m wall to wall, 5.5 m walls, 130 m long, decks either side |
+| **Shirakumo** | A 6.5 m quarterpipe with a transfer box on the run-in |
+| **Big Air** | One XL booter: a 6.2 m lip, a 20 m table, a 37 deg landing |
+
+Every jump is a real tabletop — a take-off ramp, a level deck you fly over, a
+knuckle, and a landing that drops away about 17 deg steeper than the hill and
+eases back into it. Come up short and you land on the table, same as anywhere
+else.
+
 ## Layout
 
 ```
 src/
   00-core.js        maths, RNG, unit conversion, local map projection
   10-terrain.js     heightfield, bilinear sampling, grooming raster, fall-line routing
-  20-maps.js        the two Snowbowl maps (trails, lifts, parks, POIs) + procedural maps
+  20-maps.js        the two Snowbowl maps (trails, lifts, parks, POIs), The Yard's course, procedural maps
   30-physics.js     carve/skid ground model, air rotation, landing judgement, rails
   40-tricks.js      trick naming and the Cork7 judging sheet (D/A/E/V/F)
   50-world.js       world assembly: routes runs, solves lifts, places kickers

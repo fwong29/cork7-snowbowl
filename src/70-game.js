@@ -120,6 +120,19 @@
         this.camPos.set(p.x, this.skier.pos.y + 10, p.z + 14);
         return;
       }
+      // a built park starts at the top of its own centreline
+      if (!lift && sp.trailTop && w.trails.length) {
+        const pts = w.trails[0].pts;
+        const a = pts[0], b = pts[1] || pts[0];
+        const h = Math.atan2(b.x - a.x, b.z - a.z);
+        this.skier.reset(a.x, a.z, h);
+        this.lastLift = null;
+        this.book.close(null);
+        this.runStart = this.clock;
+        this.runTop = this.skier.pos.y;
+        this.camPos.set(a.x, this.skier.pos.y + 10, a.z + 14);
+        return;
+      }
       const L = lift || this.homeLift();
       let x, z, heading;
       if (L) {
@@ -331,7 +344,9 @@
         if (t < -0.5 || t > r.length + 0.5) continue;
         const lat = Math.abs(dx * -r.dir.z + dz * r.dir.x);
         if (lat > r.width * 0.5 + 0.55) continue;
-        const railY = lerp(r.a.y, r.b.y, clamp(t / r.length, 0, 1)) + r.top;
+        const ft2 = clamp(t / r.length, 0, 1);
+        const railY = lerp(r.a.y, r.b.y, ft2) +
+          (r.topB != null ? lerp(r.top, r.topB, ft2) : r.top);
         if (p.y > railY - 0.35 && p.y < railY + 1.1 && sk.vel.y <= 1.0) {
           sk.pos.y = railY;
           sk.enterRail(r, this.callbacks());

@@ -152,16 +152,111 @@
   /* ============================================================
      Procedural maps — same engine, synthetic heightfields.
      ============================================================ */
-  C7.maps.park = {
-    id: 'park',
-    name: 'The Proving Ground',
-    region: 'Private park lap',
-    blurb: 'A built jump line: three booters, a rail garden and a hip. No trees, no excuses.',
-    procedural: 'park',
-    stats: { baseFt: 8600, summitFt: 9400, vertFt: 800 },
+  /* ============================================================
+     The Yard — one lap, every park
+
+     Cork7 spreads its parks over eight separate maps. This is all of
+     them on one pitch: you drop in at the top and every zone comes at
+     you in order, so a single run touches a beginner line, two jump
+     lines, a rail garden, side hits, a pipe, a quarterpipe and a big
+     air. Nothing here is survey data — it is a built course, laid out
+     by the metre down a straight fall line.
+     ============================================================ */
+
+  /* Each zone sits a measured distance down the lap, and each feature a
+     measured distance into its zone, with `lane` offsetting it across the
+     fall line. `at` is metres from the drop-in. */
+  const YARD_COURSE = {
+    on: 'THE LAP',
+    halfW: 62,
+    zones: [
+
+      /* ---- BELLEVUE: the beginner park. Rollers to learn to pump,
+         ground rails, and a jump you cannot get hurt on. ---- */
+      { name: 'BELLEVUE', sizes: 'XS', at: 55, items: [
+        { kind: 'roller', at: 0, len: 17, width: 36, height: 1.4 },
+        { kind: 'roller', at: 36, len: 17, width: 36, height: 1.6 },
+        { kind: 'roller', at: 72, len: 17, width: 36, height: 1.8 },
+        { kind: 'box', at: 112, lane: -10, len: 9, width: 1.6, top: 0.3, label: 'Ground box' },
+        { kind: 'rail', at: 112, lane: 10, len: 9, top: 0.36, label: 'Ground bar' },
+        { kind: 'jump', at: 152, len: 9, width: 12, height: 1.7, label: 'XS' },
+      ] },
+
+      /* ---- BIRK: small jumps, close together, built to be lapped. ---- */
+      { name: 'BIRK', sizes: 'S', at: 300, items: [
+        { kind: 'jump', at: 0, len: 11, width: 13, height: 2.3, label: 'S' },
+        { kind: 'jump', at: 46, len: 11, width: 13, height: 2.5, label: 'S' },
+        { kind: 'jump', at: 94, len: 12, width: 13, height: 2.7, label: 'S' },
+        { kind: 'rail', at: 136, lane: 13, len: 11, top: 0.8, label: 'Flat bar' },
+        { kind: 'box', at: 136, lane: -13, len: 12, width: 1.8, top: 0.7, label: 'Flat box' },
+      ] },
+
+      /* ---- THE YARD: the rail garden. Three lanes of metal, with a
+         down bar, a kinked box and a down-flat-down. ---- */
+      { name: 'THE YARD', sizes: 'S–M', at: 530, items: [
+        { kind: 'rail', at: 0, lane: -14, len: 13, top: 1.35, topB: 0.35, label: 'Down bar' },
+        { kind: 'box', at: 0, lane: 0, len: 14, width: 2.2, top: 0.75, label: 'Wide box' },
+        { kind: 'rail', at: 0, lane: 14, len: 13, top: 0.95, label: 'Flat bar' },
+        { kind: 'box', at: 30, lane: -14, len: 8, width: 1.9, top: 1.15, label: 'Down-flat-down' },
+        { kind: 'box', at: 38, lane: -14, len: 7, width: 1.9, top: 0.7, topB: 0.7 },
+        { kind: 'box', at: 45, lane: -14, len: 8, width: 1.9, top: 0.7, topB: 1.15 },
+        { kind: 'rail', at: 32, lane: 2, len: 16, top: 1.5, topB: 0.6, label: 'Long down bar' },
+        { kind: 'rail', at: 34, lane: 17, len: 12, top: 1.1, topB: 1.1, label: 'Kink' },
+        { kind: 'jump', at: 76, lane: -12, len: 10, width: 11, height: 2.2, label: 'Transfer' },
+        { kind: 'box', at: 92, lane: 12, len: 13, width: 2.4, top: 1.0, label: 'Up box' },
+      ] },
+
+      /* ---- APEX: the main line. Medium, then large, then larger. ---- */
+      { name: 'APEX', sizes: 'M–L', at: 790, items: [
+        { kind: 'jump', at: 0, len: 15, width: 16, height: 3.4, label: 'M' },
+        { kind: 'jump', at: 66, len: 17, width: 17, height: 4.1, label: 'L' },
+        { kind: 'jump', at: 142, len: 19, width: 18, height: 4.8, label: 'L' },
+      ] },
+
+      /* ---- FOREST LINE: side hits. A spine, a hip and a pair of
+         rollers you can transfer between. ---- */
+      { name: 'FOREST LINE', sizes: 'M', at: 1035, items: [
+        { kind: 'spine', at: 0, lane: 0, len: 17, width: 15, height: 3.0, label: 'Spine' },
+        { kind: 'hip', at: 44, lane: -15, len: 13, width: 17, height: 3.4, side: 1, label: 'Hip' },
+        { kind: 'hip', at: 44, lane: 15, len: 13, width: 17, height: 3.4, side: -1, label: 'Hip' },
+        { kind: 'roller', at: 84, lane: 0, len: 15, width: 30, height: 2.1 },
+        { kind: 'roller', at: 114, lane: 0, len: 15, width: 30, height: 2.3 },
+      ] },
+
+      /* ---- ASPEN PIPE: a superpipe. 19 m wall to wall, 5.5 m walls,
+         130 m long, with decks either side. ---- */
+      { name: 'ASPEN PIPE', sizes: 'PIPE', at: 1240, items: [
+        { kind: 'pipe', at: 0, lane: 0, len: 130, width: 19, height: 5.5, trans: 5.0, label: 'Superpipe' },
+      ] },
+
+      /* ---- SHIRAKUMO: a quarterpipe at the bottom of a run-in, with a
+         box to transfer off. ---- */
+      { name: 'SHIRAKUMO', sizes: 'QP', at: 1445, items: [
+        { kind: 'box', at: 0, lane: -17, len: 15, width: 2.4, top: 0.9, label: 'Transfer box' },
+        { kind: 'qp', at: 36, lane: 0, len: 25, width: 24, height: 6.5, trans: 5.5, label: 'Quarterpipe' },
+      ] },
+
+      /* ---- BIG AIR: one jump, as big as it gets. ---- */
+      { name: 'BIG AIR', sizes: 'XL', at: 1600, items: [
+        { kind: 'jump', at: 0, len: 26, width: 21, height: 6.2, label: 'XL' },
+      ] },
+    ],
+  };
+
+  C7.maps.yard = {
+    id: 'yard',
+    name: 'The Yard',
+    region: 'Built course',
+    blurb: 'Every Cork7 park on one pitch: Bellevue, Birk, the rail garden, Apex, side hits, the pipe, a quarterpipe and big air. Drop in and just do tricks.',
+    procedural: 'yard',
+    stats: { baseFt: 7950, summitFt: 9450, vertFt: 1500 },
     treelineFt: 99999,
-    moguls: 0.15,
-    sky: 'dusk',
+    dirtFt: 0,            // machine-made cover, top to bottom
+    moguls: 0.1,
+    groom: 1,
+    sky: 'bluebird',
+    spawn: { trailTop: true },
+    course: YARD_COURSE,
   };
 
   C7.maps.spine = {
@@ -269,5 +364,5 @@
     sky: 'bluebird',
   };
 
-  C7.MAP_ORDER = ['snowbowl', 'massif', 'park', 'spine'];
+  C7.MAP_ORDER = ['snowbowl', 'massif', 'yard', 'spine'];
 })(window.C7);
